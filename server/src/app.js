@@ -37,7 +37,7 @@ export async function buildApp({ store, orchestrator }) {
   }
 
   await app.register(rateLimit, {
-    max: 60,
+    max: config.rateLimitMax,
     timeWindow: "1 minute",
   });
 

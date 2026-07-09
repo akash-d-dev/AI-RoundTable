@@ -3,16 +3,16 @@ export function Composer({ value, onChange, onSubmit, onCancel, isLocked, canCan
     <section className="sticky bottom-0 border-t border-slate-200 bg-paper/95 px-4 py-4 backdrop-blur">
       <form className="mx-auto flex max-w-3xl items-end gap-3" onSubmit={onSubmit}>
         <textarea
-          className="focus-ring max-h-44 min-h-14 flex-1 resize-y rounded-xl border border-slate-200 bg-white px-4 py-3 text-base leading-7 text-slate-900 shadow-sm"
+          className="max-h-44 min-h-14 flex-1 resize-y rounded-xl border border-slate-200 bg-white px-4 py-3 text-base leading-7 text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-0"
           value={value}
           disabled={isLocked}
           onChange={(event) => onChange(event.target.value)}
-          minLength={12}
-          maxLength={8000}
+          maxLength={2000}
           required
           placeholder="Ask the council..."
           onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
           }}
@@ -28,7 +28,7 @@ export function Composer({ value, onChange, onSubmit, onCancel, isLocked, canCan
         ) : null}
         <button
           type="submit"
-          disabled={isLocked || value.trim().length < 12}
+          disabled={isLocked || value.trim().length === 0}
           className="focus-ring rounded-xl bg-ink px-5 py-2.5 text-sm font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:bg-slate-300"
         >
           Send

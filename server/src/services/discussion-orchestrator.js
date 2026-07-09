@@ -8,6 +8,7 @@ import {
 } from "../prompts/participant.js";
 import { compactError, safeJsonParse } from "./json.js";
 import { OrganizerService } from "./organizer.js";
+import { buildExchangeContext, updateConversationMemory } from "./conversation-history.js";
 
 const ALIASES = ["Atlas", "Beacon", "Cipher", "Delta", "Echo"];
 
@@ -20,11 +21,13 @@ export class DiscussionOrchestrator {
     this.abortControllers = new Map();
   }
 
-  async create({ question, context, mode = "auditable", models, rounds }) {
+  async create({ question, context, mode = "auditable", models, rounds, conversationId = null, exchangeIndex = null, expiresAt }) {
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
+    const discussionExpiresAt = expiresAt ? new Date(expiresAt) : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
     const discussion = {
       id: randomUUID(),
+      conversationId,
+      exchangeIndex,
       question,
       context,
       mode,
@@ -34,7 +37,7 @@ export class DiscussionOrchestrator {
       error: null,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
-      expiresAt: expiresAt.toISOString(),
+      expiresAt: discussionExpiresAt.toISOString(),
     };
 
     await this.store.createDiscussion(discussion);
@@ -51,16 +54,60 @@ export class DiscussionOrchestrator {
     return discussion;
   }
 
+  async createConversation({ mode, context }) {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
+    return this.store.createConversation({
+      id: randomUUID(),
+      mode,
+      baseContext: context,
+      memory: "",
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+      expiresAt: expiresAt.toISOString(),
+    });
+  }
+
+  async createExchange({ conversationId, question, context, models, rounds }) {
+    const conversation = await this.store.getConversation(conversationId);
+    if (!conversation) return null;
+
+    const snapshot = await this.store.conversationSnapshot(conversationId);
+    const exchangeIndex = snapshot.exchanges.length + 1;
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000).toISOString();
+    const baseContext = context ?? conversation.baseContext;
+    await this.store.updateConversation(conversationId, { baseContext, expiresAt });
+
+    return this.create({
+      question,
+      context: buildExchangeContext({
+        baseContext,
+        memory: conversation.memory,
+        exchanges: snapshot.exchanges,
+      }),
+      mode: conversation.mode,
+      models,
+      rounds,
+      conversationId,
+      exchangeIndex,
+      expiresAt,
+    });
+  }
+
   async cancel(discussionId) {
     const controller = this.abortControllers.get(discussionId);
     controller?.abort();
+    this.abortControllers.delete(discussionId);
     await this.store.updateDiscussion(discussionId, { status: "cancelled" });
     await this.store.addEvent(discussionId, "discussion_cancelled", {});
+    await this.refreshConversationMemory(discussionId);
   }
 
   async run(discussionId, signal) {
+    if (signal.aborted) return;
     const discussion = await this.store.getDiscussion(discussionId);
-    if (!discussion) return;
+    if (!discussion || discussion.status === "cancelled" || signal.aborted) return;
 
     await this.store.updateDiscussion(discussionId, { status: "running" });
     await this.store.addEvent(discussionId, "stage_started", { stage: "round_zero" });
@@ -77,6 +124,7 @@ export class DiscussionOrchestrator {
     const successfulTurns = (await this.store.listTurns(discussionId)).filter((turn) => turn.status === "completed");
     const brief = await this.organizer.createBrief({ discussion, turns: successfulTurns, signal });
     await this.store.saveBrief(discussionId, "completed", brief);
+    await this.refreshConversationMemory(discussionId);
     await this.store.addEvent(discussionId, "brief_completed", { brief });
     await this.store.updateDiscussion(discussionId, { status: "completed" });
     await this.store.addEvent(discussionId, "discussion_completed", {});
@@ -105,12 +153,14 @@ export class DiscussionOrchestrator {
         signal,
       });
     } catch (error) {
+      if (signal.aborted) return;
       rows = discussion.models.map((model) => ({ model, content: "", error: compactError(error) }));
     }
 
     await Promise.all(
-      rows.map((row, index) =>
-        this.recordTurn({
+      rows.map((row, index) => {
+        if (signal.aborted) return null;
+        return this.recordTurn({
           discussionId: discussion.id,
           model: row.model,
           alias: ALIASES[index] ?? `Model ${index + 1}`,
@@ -120,8 +170,9 @@ export class DiscussionOrchestrator {
           error: row.error,
           latencyMs: row.latencyMs ?? Date.now() - startedAt,
           mode: discussion.mode,
-        }),
-      ),
+          signal,
+        });
+      }),
     );
   }
 
@@ -166,8 +217,10 @@ export class DiscussionOrchestrator {
             content,
             latencyMs: Date.now() - startedAt,
             mode: discussion.mode,
+            signal,
           });
         } catch (error) {
+          if (signal.aborted) return;
           await this.recordTurn({
             discussionId: discussion.id,
             model,
@@ -178,13 +231,15 @@ export class DiscussionOrchestrator {
             error: compactError(error),
             latencyMs: Date.now() - startedAt,
             mode: discussion.mode,
+            signal,
           });
         }
       }),
     );
   }
 
-  async recordTurn({ discussionId, model, alias, round, phase, content, error, latencyMs, mode }) {
+  async recordTurn({ discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal }) {
+    if (signal?.aborted) return null;
     const payload = error
       ? {}
       : mode === "regular"
@@ -214,13 +269,32 @@ export class DiscussionOrchestrator {
   async failDiscussion(discussionId, error) {
     const message = compactError(error);
     if (message === "This operation was aborted" || message === "The operation was aborted") {
-      await this.store.updateDiscussion(discussionId, { status: "cancelled" });
-      await this.store.addEvent(discussionId, "discussion_cancelled", {});
+      const discussion = await this.store.getDiscussion(discussionId);
+      if (discussion?.status !== "cancelled") {
+        await this.store.updateDiscussion(discussionId, { status: "cancelled" });
+        await this.store.addEvent(discussionId, "discussion_cancelled", {});
+      }
       return;
     }
 
     await this.store.updateDiscussion(discussionId, { status: "failed", error: message });
     await this.store.addEvent(discussionId, "discussion_failed", { error: message });
+  }
+
+  async refreshConversationMemory(discussionId) {
+    const discussion = await this.store.getDiscussion(discussionId);
+    if (!discussion?.conversationId) return;
+    const conversation = await this.store.getConversation(discussion.conversationId);
+    if (!conversation) return;
+    const [turns, brief] = await Promise.all([
+      this.store.listTurns(discussionId),
+      this.store.getBrief(discussionId),
+    ]);
+    const expiresAt = new Date(Date.now() + this.retentionHours * 60 * 60 * 1000).toISOString();
+    await this.store.updateConversation(discussion.conversationId, {
+      memory: updateConversationMemory({ memory: conversation.memory, discussion, turns, brief }),
+      expiresAt,
+    });
   }
 
   throwIfAborted(signal) {

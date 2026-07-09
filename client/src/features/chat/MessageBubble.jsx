@@ -1,4 +1,5 @@
 import { shortModelName } from "./model-labels.js";
+import { MarkdownContent } from "./MarkdownContent.jsx";
 
 export function UserBubble({ text }) {
   return (
@@ -57,7 +58,7 @@ export function ModelBubble({ turn, mode }) {
       {turn.error ? (
         <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">{turn.error}</p>
       ) : (
-        <p className="whitespace-pre-wrap leading-6 text-slate-800">{text}</p>
+        <MarkdownContent text={text} className="leading-7 text-slate-800" />
       )}
 
       {mode === "auditable" && hasDetails ? (

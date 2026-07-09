@@ -74,6 +74,41 @@ describe("discussion routes", () => {
     expect(snapshot.brief.payload.invalidItems).toEqual([]);
     await app.close();
   });
+
+  it("cancels without recording aborted turns", async () => {
+    const store = new MemoryStore();
+    const meshGateway = {
+      compareInitial: ({ signal }) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("This operation was aborted")));
+        }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const app = await buildApp({ store, orchestrator });
+
+    const createResponse = await app.inject({
+      method: "POST",
+      url: "/api/discussions",
+      payload: {
+        question: "Can this discussion stop without showing aborted model failures?",
+        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        rounds: 1,
+      },
+    });
+    const id = createResponse.json().discussion.id;
+
+    const cancelResponse = await app.inject({ method: "POST", url: `/api/discussions/${id}/cancel` });
+    expect(cancelResponse.statusCode).toBe(200);
+
+    const snapshot = await waitFor(async () => {
+      const response = await app.inject({ method: "GET", url: `/api/discussions/${id}` });
+      const body = response.json();
+      return body.discussion.status === "cancelled" ? body : null;
+    });
+
+    expect(snapshot.turns).toEqual([]);
+    await app.close();
+  });
 });
 
 async function waitFor(fn, attempts = 40) {

@@ -13,7 +13,7 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: "MESH_FAKE=true PORT=4173 npm start",
+      command: "MESH_FAKE=true RATE_LIMIT_MAX=300 PORT=4173 npm start",
       url: "http://127.0.0.1:4173",
       reuseExistingServer: !process.env.CI,
     },

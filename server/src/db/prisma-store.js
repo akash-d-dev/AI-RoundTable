@@ -5,6 +5,8 @@ function toDiscussion(row) {
   if (!row) return null;
   return {
     id: row.id,
+    conversationId: row.conversationId,
+    exchangeIndex: row.exchangeIndex,
     question: row.question,
     context: row.context,
     mode: row.mode,
@@ -12,6 +14,19 @@ function toDiscussion(row) {
     rounds: row.rounds,
     status: row.status,
     error: row.error,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+  };
+}
+
+function toConversation(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    mode: row.mode,
+    baseContext: row.baseContext,
+    memory: row.memory,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
@@ -70,6 +85,8 @@ export class PrismaStore {
     const row = await this.prisma.discussion.create({
       data: {
         id: discussion.id,
+        conversationId: discussion.conversationId ?? null,
+        exchangeIndex: discussion.exchangeIndex ?? null,
         question: discussion.question,
         context: discussion.context,
         mode: discussion.mode,
@@ -83,6 +100,57 @@ export class PrismaStore {
       },
     });
     return toDiscussion(row);
+  }
+
+  async createConversation(conversation) {
+    const row = await this.prisma.conversation.create({
+      data: {
+        id: conversation.id,
+        mode: conversation.mode,
+        baseContext: conversation.baseContext,
+        memory: conversation.memory ?? "",
+        createdAt: new Date(conversation.createdAt),
+        updatedAt: new Date(conversation.updatedAt),
+        expiresAt: new Date(conversation.expiresAt),
+      },
+    });
+    return toConversation(row);
+  }
+
+  async getConversation(id) {
+    return toConversation(await this.prisma.conversation.findUnique({ where: { id } }));
+  }
+
+  async updateConversation(id, patch) {
+    const current = await this.prisma.conversation.findUnique({ where: { id } });
+    if (!current) return null;
+    const row = await this.prisma.conversation.update({
+      where: { id },
+      data: {
+        baseContext: patch.baseContext ?? current.baseContext,
+        memory: patch.memory ?? current.memory,
+        expiresAt: patch.expiresAt ? new Date(patch.expiresAt) : current.expiresAt,
+      },
+    });
+    return toConversation(row);
+  }
+
+  async listDiscussionsByConversation(conversationId) {
+    const rows = await this.prisma.discussion.findMany({
+      where: { conversationId },
+      orderBy: [{ exchangeIndex: "asc" }, { createdAt: "asc" }],
+    });
+    return rows.map(toDiscussion);
+  }
+
+  async conversationSnapshot(conversationId) {
+    const conversation = await this.getConversation(conversationId);
+    if (!conversation) return null;
+    const discussions = await this.listDiscussionsByConversation(conversationId);
+    return {
+      conversation,
+      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
+    };
   }
 
   async updateDiscussion(id, patch) {
@@ -106,6 +174,10 @@ export class PrismaStore {
 
   async deleteDiscussion(id) {
     await this.prisma.discussion.delete({ where: { id } }).catch(() => null);
+  }
+
+  async deleteConversation(id) {
+    await this.prisma.conversation.delete({ where: { id } }).catch(() => null);
   }
 
   async addTurn(turn) {
@@ -199,8 +271,9 @@ export class PrismaStore {
   }
 
   async deleteExpired(now = new Date()) {
+    await this.prisma.conversation.deleteMany({ where: { expiresAt: { lte: now } } });
     await this.prisma.discussion.deleteMany({
-      where: { expiresAt: { lte: now } },
+      where: { conversationId: null, expiresAt: { lte: now } },
     });
   }
 }

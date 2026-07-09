@@ -1,3 +1,5 @@
+import { MarkdownContent } from "./MarkdownContent.jsx";
+
 const auditableSections = [
   ["agreements", "Agreements"],
   ["disagreements", "Disagreements"],
@@ -15,7 +17,7 @@ export function SummaryBlock({ brief, mode }) {
     return (
       <section className="rounded-2xl border border-slate-200 bg-white px-3 py-3 text-sm shadow-sm">
         <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">Final summary</p>
-        <p className="mt-2 leading-6 text-slate-800">{payload.outcome}</p>
+        <MarkdownContent text={payload.outcome} className="mt-2 leading-6 text-slate-800" />
       </section>
     );
   }
@@ -26,7 +28,9 @@ export function SummaryBlock({ brief, mode }) {
         <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">Auditable summary</p>
         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">source checked</span>
       </div>
-      <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 leading-6 text-slate-800">{payload.outcome}</p>
+      <div className="mt-2 rounded-xl bg-slate-50 px-3 py-2 leading-6 text-slate-800">
+        <MarkdownContent text={payload.outcome} />
+      </div>
 
       <div className="mt-2 space-y-2">
         {auditableSections.map(([key, label]) => {
@@ -41,7 +45,7 @@ export function SummaryBlock({ brief, mode }) {
                 {items.map((item, index) => (
                   <article key={`${key}-${index}`} className="rounded-xl bg-slate-50 px-2 py-2 text-xs leading-5">
                     <p className="font-bold text-slate-800">{item.title}</p>
-                    <p className="mt-1 text-slate-600">{item.text}</p>
+                    <MarkdownContent text={item.text} className="mt-1 text-slate-600" />
                     <div className="mt-2 flex flex-wrap gap-1">
                       {item.sourceTurnIds.map((turnId) => (
                         <button

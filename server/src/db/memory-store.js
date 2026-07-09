@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 export class MemoryStore {
   constructor() {
     this.discussions = new Map();
+    this.conversations = new Map();
     this.turns = new Map();
     this.events = new Map();
     this.briefs = new Map();
@@ -18,6 +19,39 @@ export class MemoryStore {
     this.turns.set(discussion.id, []);
     this.events.set(discussion.id, []);
     return discussion;
+  }
+
+  async createConversation(conversation) {
+    this.conversations.set(conversation.id, conversation);
+    return conversation;
+  }
+
+  async getConversation(id) {
+    return this.conversations.get(id) ?? null;
+  }
+
+  async updateConversation(id, patch) {
+    const current = this.conversations.get(id);
+    if (!current) return null;
+    const next = { ...current, ...patch, updatedAt: new Date().toISOString() };
+    this.conversations.set(id, next);
+    return next;
+  }
+
+  async listDiscussionsByConversation(conversationId) {
+    return [...this.discussions.values()]
+      .filter((discussion) => discussion.conversationId === conversationId)
+      .sort((a, b) => (a.exchangeIndex ?? 0) - (b.exchangeIndex ?? 0));
+  }
+
+  async conversationSnapshot(conversationId) {
+    const conversation = await this.getConversation(conversationId);
+    if (!conversation) return null;
+    const discussions = await this.listDiscussionsByConversation(conversationId);
+    return {
+      conversation,
+      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
+    };
   }
 
   async updateDiscussion(id, patch) {
@@ -37,6 +71,12 @@ export class MemoryStore {
     this.turns.delete(id);
     this.events.delete(id);
     this.briefs.delete(id);
+  }
+
+  async deleteConversation(id) {
+    const discussions = await this.listDiscussionsByConversation(id);
+    await Promise.all(discussions.map((discussion) => this.deleteDiscussion(discussion.id)));
+    this.conversations.delete(id);
   }
 
   async addTurn(turn) {
@@ -104,6 +144,11 @@ export class MemoryStore {
   }
 
   async deleteExpired(now = new Date()) {
+    for (const conversation of this.conversations.values()) {
+      if (new Date(conversation.expiresAt) <= now) {
+        await this.deleteConversation(conversation.id);
+      }
+    }
     for (const discussion of this.discussions.values()) {
       if (new Date(discussion.expiresAt) <= now) {
         await this.deleteDiscussion(discussion.id);

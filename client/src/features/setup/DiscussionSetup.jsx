@@ -94,8 +94,7 @@ export function DiscussionSetup({ onCreated }) {
             className="focus-ring mt-2 min-h-40 w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-900"
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
-            minLength={12}
-            maxLength={8000}
+            maxLength={2000}
             required
           />
         </label>

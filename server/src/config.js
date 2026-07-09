@@ -10,6 +10,7 @@ export const config = {
   organizerModel: process.env.ORGANIZER_MODEL ?? "google/gemini-2.5-flash",
   fakeMesh: process.env.MESH_FAKE === "true" || process.env.NODE_ENV === "test",
   retentionHours: Number(process.env.RETENTION_HOURS ?? 24),
+  rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 60),
 };
 
 export function assertRuntimeConfig() {

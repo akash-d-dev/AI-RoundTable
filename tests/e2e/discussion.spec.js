@@ -6,6 +6,7 @@ test("user can create an auditable decision room", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
   await expect(page.getByRole("button", { name: "auditable" })).toHaveClass(/bg-ink/);
   await expect(page.getByText("Mesh hits: 10")).toBeVisible();
+  await expect(page.getByPlaceholder("Ask the council...")).toHaveAttribute("maxlength", "2000");
 
   await page.getByPlaceholder("Ask the council...").fill(
     "Which MVP direction should our hackathon team choose for the auditable AI room?",
@@ -20,10 +21,8 @@ test("user can create an auditable decision room", async ({ page }) => {
 test("user can create a regular free debate", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "regular" }).click();
-  await page.getByPlaceholder("Ask the council...").fill(
-    "Which MVP direction should our hackathon team choose for a fun council debate?",
-  );
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByPlaceholder("Ask the council...").fill("Hi");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
 
   await expect(page.getByText("Round 1 · Debate")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });

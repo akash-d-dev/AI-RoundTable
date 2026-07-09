@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { appendDiscussionToContext } from "../../../../shared/conversation-context.js";
 import { DEFAULT_MODELS } from "../../../../shared/contracts.js";
 import { cancelDiscussion, createDiscussion, getDiscussion, getModels, openDiscussionEvents } from "../../lib/api.js";
 import { Composer } from "./Composer.jsx";
@@ -72,7 +73,13 @@ export function ChatPage() {
     const question = input.trim();
     if (!question || isLocked || selectedCountWarning) return;
 
-    updateModeSession(mode, (current) => ({ ...current, activePrompt: question, error: "", snapshot: null }));
+    updateModeSession(mode, (current) => ({
+      ...current,
+      activePrompt: question,
+      error: "",
+      input: "",
+      snapshot: null,
+    }));
 
     try {
       const { discussion } = await createDiscussion({
@@ -85,11 +92,10 @@ export function ChatPage() {
       updateModeSession(mode, (current) => ({
         ...current,
         discussionId: discussion.id,
-        input: "",
         snapshot: { discussion, turns: [], brief: null },
       }));
     } catch (err) {
-      updateModeSession(mode, (current) => ({ ...current, discussionId: null, error: err.message }));
+      updateModeSession(mode, (current) => ({ ...current, discussionId: null, error: err.message, input: question }));
     }
   }
 
@@ -97,8 +103,12 @@ export function ChatPage() {
     if (!discussionId) return;
     updateModeSession(mode, (current) => ({ ...current, error: "" }));
     try {
-      await cancelDiscussion(discussionId);
-      await refresh(discussionId);
+      const { snapshot: cancelledSnapshot } = await cancelDiscussion(discussionId);
+      updateModeSession(mode, (current) => ({
+        ...current,
+        context: appendDiscussionToContext(current.context, cancelledSnapshot ?? current.snapshot),
+        snapshot: cancelledSnapshot ?? current.snapshot,
+      }));
     } catch (err) {
       updateModeSession(mode, (current) => ({ ...current, error: err.message }));
     }

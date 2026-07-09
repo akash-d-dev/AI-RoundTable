@@ -11,8 +11,10 @@ export const ROUND_LIMITS = {
 };
 
 export const PROMPT_LIMITS = {
-  question: 8_000,
+  question: 2_000,
   context: 16_000,
+  conversationHistory: 12_000,
+  conversationMemory: 4_000,
   maxTokens: 1_100,
   regularMaxTokens: 1_600,
 };
@@ -57,7 +59,7 @@ export const CURATED_MODELS = [
 ];
 
 export const createDiscussionSchema = z.object({
-  question: z.string().trim().min(12).max(PROMPT_LIMITS.question),
+  question: z.string().trim().min(1).max(PROMPT_LIMITS.question),
   context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
   mode: z.enum(["regular", "auditable"]).default("auditable"),
   models: z
@@ -66,6 +68,18 @@ export const createDiscussionSchema = z.object({
     .max(MODEL_LIMITS.max)
     .refine((models) => new Set(models).size === models.length, "Models must be unique."),
   rounds: z.number().int().min(ROUND_LIMITS.min).max(ROUND_LIMITS.max),
+});
+
+export const createConversationSchema = z.object({
+  mode: z.enum(["regular", "auditable"]),
+  context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
+});
+
+export const createExchangeSchema = createDiscussionSchema.pick({
+  question: true,
+  context: true,
+  models: true,
+  rounds: true,
 });
 
 export const turnPayloadSchema = z.object({

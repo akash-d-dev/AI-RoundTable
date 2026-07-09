@@ -64,7 +64,7 @@ export async function discussionRoutes(app, { store, orchestrator }) {
       return { error: "Discussion not found" };
     }
     await orchestrator.cancel(discussion.id);
-    return { ok: true };
+    return { ok: true, snapshot: await store.snapshot(discussion.id) };
   });
 
   app.delete("/discussions/:id", async (request) => {
