@@ -55,7 +55,7 @@ export function ChatPage() {
   }, [discussionId, refresh]);
 
   const selectedCountWarning = useMemo(() => {
-    if (selectedModels.length < 3) return "Choose at least 3 models.";
+    if (selectedModels.length < 2) return "Choose at least 2 models.";
     if (selectedModels.length > 5) return "Choose 5 models max.";
     return "";
   }, [selectedModels.length]);

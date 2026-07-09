@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const MODEL_LIMITS = {
-  min: 3,
+  min: 2,
   max: 5,
 };
 

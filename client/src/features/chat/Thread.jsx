@@ -2,6 +2,21 @@ import { useEffect, useMemo, useRef } from "react";
 import { ModelBubble, StageMarker, UserBubble } from "./MessageBubble.jsx";
 import { SummaryBlock } from "./SummaryBlock.jsx";
 
+const EMPTY_STATE = {
+  auditable: {
+    kicker: "AI Council · Auditable",
+    title: "Ask once. Inspect every claim.",
+    description:
+      "Models answer independently, critique each other, and end with a source-linked brief showing agreements, disagreements, and preserved dissent.",
+  },
+  regular: {
+    kicker: "AI Council · Regular",
+    title: "Ask once. Watch models debate.",
+    description:
+      "Models discuss live across rounds. Follow the thread as it unfolds, then read one concise final summary.",
+  },
+};
+
 export function Thread({ prompt, snapshot, mode, status }) {
   const bottomRef = useRef(null);
   const turns = snapshot?.turns ?? [];
@@ -13,14 +28,14 @@ export function Thread({ prompt, snapshot, mode, status }) {
   }, [turns.length, brief?.status, status]);
 
   if (!prompt && !turns.length) {
+    const copy = EMPTY_STATE[mode] ?? EMPTY_STATE.auditable;
+
     return (
-      <section className="mx-auto flex min-h-[calc(100vh-13rem)] max-w-3xl items-center justify-center px-3">
-        <div className="max-w-md text-center">
-          <p className="text-xs font-bold uppercase tracking-[0.24em] text-mesh">AI Council</p>
-          <h2 className="mt-3 text-2xl font-bold tracking-tight text-ink">Ask once. Watch models debate.</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Auditable mode keeps claims, disagreements, and citations. Regular mode keeps the discussion cleaner.
-          </p>
+      <section className="mx-auto flex min-h-[calc(100vh-13rem)] max-w-3xl items-center justify-center px-4">
+        <div className="max-w-lg text-center">
+          <p className="text-sm font-bold uppercase tracking-[0.24em] text-mesh">{copy.kicker}</p>
+          <h2 className="mt-4 text-3xl font-bold tracking-tight text-ink">{copy.title}</h2>
+          <p className="mt-3 text-base leading-7 text-slate-600">{copy.description}</p>
         </div>
       </section>
     );

@@ -158,7 +158,7 @@ export function DiscussionSetup({ onCreated }) {
 
         <button
           type="submit"
-          disabled={isSubmitting || selected.length < 3}
+          disabled={isSubmitting || selected.length < 2}
           className="focus-ring mt-6 w-full rounded-2xl bg-ink px-5 py-4 font-black text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
           {isSubmitting ? "Creating room..." : "Start auditable discussion"}
