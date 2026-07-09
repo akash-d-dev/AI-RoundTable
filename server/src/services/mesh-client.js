@@ -1,0 +1,192 @@
+import { MeshAPI } from "meshapi-node-sdk";
+import { config } from "../config.js";
+import { PROMPT_LIMITS } from "../../../shared/contracts.js";
+import { safeJsonParse } from "./json.js";
+
+export class MeshGateway {
+  constructor(options = {}) {
+    this.fake = options.fake ?? config.fakeMesh;
+    this.client =
+      options.client ??
+      (!this.fake
+        ? new MeshAPI({
+            baseUrl: config.meshBaseUrl,
+            token: config.meshApiKey,
+            timeoutMs: 120_000,
+          })
+        : null);
+  }
+
+  async compareInitial({ models, messages, signal }) {
+    if (this.fake) {
+      return fakeInitialTurns(models);
+    }
+
+    const result = await this.client.compare.create(
+      {
+        models,
+        messages,
+        skip_comparison: true,
+        temperature: 0.35,
+        max_tokens: PROMPT_LIMITS.maxTokens,
+      },
+      { signal },
+    );
+
+    return normalizeCompareResult(result, models);
+  }
+
+  async completeJson({ model, messages, responseFormat, signal }) {
+    if (this.fake) {
+      return fakeCompletion(model, messages);
+    }
+
+    const response = await this.client.chat.completions.create(
+      {
+        model,
+        messages,
+        temperature: 0.25,
+        max_tokens: PROMPT_LIMITS.maxTokens,
+        ...(responseFormat ? { response_format: responseFormat } : { response_format: { type: "json_object" } }),
+      },
+      { signal },
+    );
+
+    return response.choices?.[0]?.message?.content ?? "";
+  }
+}
+
+function normalizeCompareResult(result, models) {
+  const rows = result.results ?? result.data ?? [];
+  return models.map((model) => {
+    const row = rows.find((item) => item.model === model || item.id === model) ?? {};
+    const content =
+      row.content ??
+      row.output ??
+      row.message?.content ??
+      row.choices?.[0]?.message?.content ??
+      row.error ??
+      "";
+    return {
+      model,
+      content: typeof content === "string" ? content : JSON.stringify(content),
+      error: row.error ?? null,
+      usage: row.usage ?? null,
+      latencyMs: row.latency_ms ?? row.latencyMs ?? null,
+    };
+  });
+}
+
+function fakeInitialTurns(models) {
+  return models.map((model, index) => ({
+    model,
+    content: JSON.stringify({
+      position:
+        index === 0
+          ? "Start with a narrow MVP, prove one concrete decision workflow, then expand."
+          : index === 1
+            ? "The core risk is false consensus; the product should make disagreement easy to inspect."
+            : "The strongest demo is an auditable brief with citations back to each model turn.",
+      claims: [
+        {
+          id: `c${index + 1}-scope`,
+          text:
+            index === 0
+              ? "A focused MVP is more credible than a broad generic council."
+              : "Traceable dissent is more useful than a simple consensus score.",
+          confidence: "high",
+        },
+      ],
+      assumptions: ["Users are asking questions where blind spots matter."],
+      uncertainties: ["Model costs and latency may limit round count."],
+      risks: ["Models may converge too quickly if peer context is not structured."],
+      openQuestions: ["Which decision category should the demo highlight?"],
+      challengedClaimIds: [],
+      strongestDisagreement: "",
+      retainedDissent: "",
+      newInsight: "",
+      changedPosition: false,
+      changeReason: "",
+    }),
+    error: null,
+    usage: null,
+    latencyMs: 300 + index * 120,
+  }));
+}
+
+function fakeCompletion(model, messages) {
+  const last = safeJsonParse(messages.at(-1)?.content, {});
+  if (last.task?.includes("Critique")) {
+    return JSON.stringify({
+      position: "Keep the product centered on auditable decisions, with dissent preserved in the final brief.",
+      claims: [
+        {
+          id: `${model.split("/").at(-1) ?? "model"}-audit`,
+          text: "The audit trail is the unique feature that separates the app from side-by-side model comparison.",
+          confidence: "high",
+        },
+      ],
+      assumptions: ["Users trust a brief more when they can inspect the source turn."],
+      uncertainties: ["The app still cannot verify external facts without supplied evidence."],
+      risks: ["A polished summary could still look more authoritative than the underlying evidence supports."],
+      openQuestions: ["Should unsupported claims be hidden or labeled as unverified?"],
+      challengedClaimIds: last.peerTurns?.slice(0, 1).map((turn) => turn.turnId) ?? [],
+      strongestDisagreement: "Do not optimize for consensus score; optimize for inspectable reasoning.",
+      retainedDissent: "Keep unresolved disagreements visible instead of forcing a recommendation.",
+      newInsight: "Clickable citations turn the summary into an audit surface.",
+      changedPosition: true,
+      changeReason: `Changed after reviewing ${last.peerTurns?.[0]?.turnId ?? "peer input"}.`,
+    });
+  }
+
+  return JSON.stringify({
+    outcome:
+      "The room favors building an auditable decision product where models produce independent positions, critique each other, and a neutral organizer preserves agreement, disagreement, trade-offs, and source citations.",
+    agreements: [
+      {
+        title: "Audit trail is the product edge",
+        text: "Multiple turns argue that traceable claims and preserved dissent matter more than a generic consensus score.",
+        sourceTurnIds: sourceIds(last.turns, 0, 3),
+      },
+    ],
+    disagreements: [
+      {
+        title: "How much recommendation to provide",
+        text: "Some turns push toward a crisp outcome, while others warn that unresolved disagreement should remain visible.",
+        sourceTurnIds: sourceIds(last.turns, 1, 3),
+      },
+    ],
+    tradeOffs: [
+      {
+        title: "Depth versus cost",
+        text: "More rounds can surface changes in position, but increase latency and Mesh usage.",
+        sourceTurnIds: sourceIds(last.turns, 0, 2),
+      },
+    ],
+    assumptions: [
+      {
+        title: "High-stakes questions",
+        text: "The design assumes users ask questions where blind spots and disagreement matter.",
+        sourceTurnIds: sourceIds(last.turns, 0, 2),
+      },
+    ],
+    unresolvedQuestions: [
+      {
+        title: "External verification",
+        text: "The room cannot verify facts beyond the question and pasted context in this MVP.",
+        sourceTurnIds: sourceIds(last.turns, 0, 2),
+      },
+    ],
+    opinionChanges: [
+      {
+        title: "Models moved toward auditability",
+        text: "Later turns explicitly changed position after peer review and emphasized clickable provenance.",
+        sourceTurnIds: sourceIds(last.turns, 2, 4),
+      },
+    ],
+  });
+}
+
+function sourceIds(turns = [], start, count) {
+  return turns.slice(start, start + count).map((turn) => turn.turnId);
+}

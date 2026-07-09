@@ -1,0 +1,113 @@
+import { EventEmitter } from "node:events";
+
+export class MemoryStore {
+  constructor() {
+    this.discussions = new Map();
+    this.turns = new Map();
+    this.events = new Map();
+    this.briefs = new Map();
+    this.eventSeq = 1;
+    this.emitter = new EventEmitter();
+    this.emitter.setMaxListeners(200);
+  }
+
+  async migrate() {}
+
+  async createDiscussion(discussion) {
+    this.discussions.set(discussion.id, discussion);
+    this.turns.set(discussion.id, []);
+    this.events.set(discussion.id, []);
+    return discussion;
+  }
+
+  async updateDiscussion(id, patch) {
+    const current = this.discussions.get(id);
+    if (!current) return null;
+    const next = { ...current, ...patch, updatedAt: new Date().toISOString() };
+    this.discussions.set(id, next);
+    return next;
+  }
+
+  async getDiscussion(id) {
+    return this.discussions.get(id) ?? null;
+  }
+
+  async deleteDiscussion(id) {
+    this.discussions.delete(id);
+    this.turns.delete(id);
+    this.events.delete(id);
+    this.briefs.delete(id);
+  }
+
+  async addTurn(turn) {
+    const rows = this.turns.get(turn.discussionId) ?? [];
+    rows.push(turn);
+    this.turns.set(turn.discussionId, rows);
+    return turn;
+  }
+
+  async listTurns(discussionId) {
+    return [...(this.turns.get(discussionId) ?? [])].sort((a, b) => {
+      if (a.round !== b.round) return a.round - b.round;
+      return a.createdAt.localeCompare(b.createdAt);
+    });
+  }
+
+  async addEvent(discussionId, type, payload = {}) {
+    const event = {
+      id: this.eventSeq++,
+      discussionId,
+      type,
+      payload,
+      createdAt: new Date().toISOString(),
+    };
+    const events = this.events.get(discussionId) ?? [];
+    events.push(event);
+    this.events.set(discussionId, events);
+    this.emitter.emit(`event:${discussionId}`, event);
+    return event;
+  }
+
+  async listEvents(discussionId, afterId = 0) {
+    return (this.events.get(discussionId) ?? []).filter((event) => event.id > afterId);
+  }
+
+  onEvent(discussionId, listener) {
+    const key = `event:${discussionId}`;
+    this.emitter.on(key, listener);
+    return () => this.emitter.off(key, listener);
+  }
+
+  async saveBrief(discussionId, status, payload) {
+    const brief = {
+      discussionId,
+      status,
+      payload,
+      createdAt: new Date().toISOString(),
+    };
+    this.briefs.set(discussionId, brief);
+    return brief;
+  }
+
+  async getBrief(discussionId) {
+    return this.briefs.get(discussionId) ?? null;
+  }
+
+  async snapshot(discussionId) {
+    const discussion = await this.getDiscussion(discussionId);
+    if (!discussion) return null;
+    return {
+      discussion,
+      turns: await this.listTurns(discussionId),
+      brief: await this.getBrief(discussionId),
+    };
+  }
+
+  async deleteExpired(now = new Date()) {
+    for (const discussion of this.discussions.values()) {
+      if (new Date(discussion.expiresAt) <= now) {
+        await this.deleteDiscussion(discussion.id);
+      }
+    }
+  }
+}

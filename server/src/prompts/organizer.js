@@ -1,0 +1,88 @@
+export function buildOrganizerMessages({ question, context, turns }) {
+  return [
+    {
+      role: "system",
+      content: [
+        "You are a neutral organizer, not a decision-making AI.",
+        "Do not add new ideas, facts, recommendations, or personal opinions.",
+        "Only organize claims already present in the discussion.",
+        "Every item must cite sourceTurnIds from the provided turns.",
+        "If support is weak, put it in unresolvedQuestions or assumptions.",
+        "Return JSON only.",
+      ].join("\n"),
+    },
+    {
+      role: "user",
+      content: JSON.stringify({
+        task: "Create an auditable decision brief from existing turns only.",
+        question,
+        context,
+        turns: turns.map((turn) => ({
+          turnId: turn.id,
+          alias: turn.alias,
+          model: turn.model,
+          round: turn.round,
+          phase: turn.phase,
+          status: turn.status,
+          payload: turn.payload,
+          content: turn.content,
+        })),
+        requiredShape: {
+          outcome: "Concise neutral synthesis of what the discussion produced.",
+          agreements: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
+          disagreements: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
+          tradeOffs: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
+          assumptions: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
+          unresolvedQuestions: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
+          opinionChanges: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
+        },
+      }),
+    },
+  ];
+}
+
+export const organizerResponseFormat = {
+  type: "json_schema",
+  json_schema: {
+    name: "auditable_decision_brief",
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        outcome: { type: "string" },
+        agreements: { type: "array", items: briefItemSchema() },
+        disagreements: { type: "array", items: briefItemSchema() },
+        tradeOffs: { type: "array", items: briefItemSchema() },
+        assumptions: { type: "array", items: briefItemSchema() },
+        unresolvedQuestions: { type: "array", items: briefItemSchema() },
+        opinionChanges: { type: "array", items: briefItemSchema() },
+      },
+      required: [
+        "outcome",
+        "agreements",
+        "disagreements",
+        "tradeOffs",
+        "assumptions",
+        "unresolvedQuestions",
+        "opinionChanges",
+      ],
+    },
+  },
+};
+
+function briefItemSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      title: { type: "string" },
+      text: { type: "string" },
+      sourceTurnIds: {
+        type: "array",
+        minItems: 1,
+        items: { type: "string" },
+      },
+    },
+    required: ["title", "text", "sourceTurnIds"],
+  };
+}

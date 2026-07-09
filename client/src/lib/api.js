@@ -1,0 +1,56 @@
+export async function getModels() {
+  const response = await fetch("/api/models");
+  return readJson(response);
+}
+
+export async function createDiscussion(payload) {
+  const response = await fetch("/api/discussions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+export async function getDiscussion(id) {
+  const response = await fetch(`/api/discussions/${id}`);
+  return readJson(response);
+}
+
+export async function cancelDiscussion(id) {
+  const response = await fetch(`/api/discussions/${id}/cancel`, {
+    method: "POST",
+  });
+  return readJson(response);
+}
+
+export function openDiscussionEvents(id, handlers) {
+  const source = new EventSource(`/api/discussions/${id}/events`);
+  const notify = (event) => {
+    handlers.onEvent?.({
+      type: event.type,
+      data: event.data ? JSON.parse(event.data) : {},
+    });
+  };
+
+  [
+    "discussion_created",
+    "stage_started",
+    "turn_completed",
+    "brief_completed",
+    "discussion_completed",
+    "discussion_failed",
+    "discussion_cancelled",
+  ].forEach((type) => source.addEventListener(type, notify));
+
+  source.onerror = () => handlers.onError?.();
+  return () => source.close();
+}
+
+async function readJson(response) {
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error ?? "Request failed");
+  }
+  return payload;
+}
