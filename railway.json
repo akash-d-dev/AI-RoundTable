@@ -5,7 +5,7 @@
     "buildCommand": "npm ci --include=dev && npm run build"
   },
   "deploy": {
-    "startCommand": "npm start",
+    "startCommand": "npx prisma migrate deploy && npm start",
     "healthcheckPath": "/api/models",
     "healthcheckTimeout": 100,
     "restartPolicyType": "ON_FAILURE",

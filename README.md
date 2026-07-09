@@ -57,11 +57,28 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-## PostgreSQL
+## PostgreSQL (Prisma + Supabase)
 
-Set `DATABASE_URL` to enable PostgreSQL.
-The server runs `server/src/db/migrations/001_init.sql` on boot.
-Without `DATABASE_URL`, the app uses an in-memory store for fast local demos.
+Set both URLs in `.env`:
+
+```bash
+DATABASE_URL=postgresql://...pooler...:6543/postgres?pgbouncer=true
+DIRECT_URL=postgresql://...pooler...:5432/postgres
+```
+
+`DATABASE_URL` is the transaction pooler for runtime queries.
+`DIRECT_URL` is the session pooler for Prisma migrations.
+
+```bash
+npm run db:generate
+npm run db:migrate
+```
+
+On Render, set the same env vars and use start command:
+
+```bash
+npx prisma migrate deploy && npm start
+```
 
 ## Tests
 

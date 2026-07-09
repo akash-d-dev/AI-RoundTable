@@ -7,7 +7,7 @@ export const MODEL_LIMITS = {
 
 export const ROUND_LIMITS = {
   min: 1,
-  max: 3,
+  max: 10,
 };
 
 export const PROMPT_LIMITS = {

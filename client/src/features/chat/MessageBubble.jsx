@@ -1,0 +1,97 @@
+import { shortModelName } from "./model-labels.js";
+
+export function UserBubble({ text }) {
+  return (
+    <article className="ml-auto max-w-[88%] rounded-2xl bg-ink px-3 py-2 text-sm leading-6 text-white shadow-sm">
+      <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-300">You</p>
+      <p className="whitespace-pre-wrap">{text}</p>
+    </article>
+  );
+}
+
+export function StageMarker({ label }) {
+  return (
+    <div className="flex items-center gap-2 py-1">
+      <div className="h-px flex-1 bg-slate-200" />
+      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+        {label}
+      </span>
+      <div className="h-px flex-1 bg-slate-200" />
+    </div>
+  );
+}
+
+export function ModelBubble({ turn, mode }) {
+  const payload = turn.payload ?? {};
+  const text = payload.position || turn.content || "";
+  const claims = payload.claims ?? [];
+  const hasDetails =
+    claims.length ||
+    payload.assumptions?.length ||
+    payload.uncertainties?.length ||
+    payload.strongestDisagreement ||
+    payload.changedPosition;
+
+  return (
+    <article
+      id={`turn-${turn.id}`}
+      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+    >
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="font-bold text-mesh">{turn.alias}</span>
+        <span className="text-slate-400">·</span>
+        <span className="font-semibold text-slate-600">{shortModelName(turn.model)}</span>
+        <span className="text-slate-400">·</span>
+        <span className="font-medium text-slate-500">
+          round {turn.round} · {turn.latencyMs ?? 0}ms
+        </span>
+        <span
+          className={`ml-auto rounded-full px-2 py-0.5 font-bold ${
+            turn.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
+          }`}
+        >
+          {turn.status}
+        </span>
+      </div>
+
+      {turn.error ? (
+        <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">{turn.error}</p>
+      ) : (
+        <p className="whitespace-pre-wrap leading-6 text-slate-800">{text}</p>
+      )}
+
+      {mode === "auditable" && hasDetails ? (
+        <details className="mt-2 rounded-xl bg-slate-50 px-2 py-1 text-xs text-slate-600">
+          <summary className="cursor-pointer font-bold text-slate-700">Details</summary>
+          <DetailList label="Claims" items={claims.map((claim) => `${claim.confidence}: ${claim.text}`)} />
+          <DetailList label="Assumptions" items={payload.assumptions ?? []} />
+          <DetailList label="Uncertainty" items={payload.uncertainties ?? []} />
+          {payload.strongestDisagreement ? (
+            <p className="mt-2">
+              <span className="font-bold">Disagreement:</span> {payload.strongestDisagreement}
+            </p>
+          ) : null}
+          {payload.changedPosition ? (
+            <p className="mt-2">
+              <span className="font-bold">Changed:</span> {payload.changeReason || "Position changed after peer review."}
+            </p>
+          ) : null}
+        </details>
+      ) : null}
+    </article>
+  );
+}
+
+function DetailList({ label, items }) {
+  if (!items.length) return null;
+  return (
+    <div className="mt-2">
+      <p className="font-bold text-slate-700">{label}</p>
+      <ul className="mt-1 list-disc space-y-1 pl-4">
+        {items.map((item, index) => (
+          <li key={`${label}-${index}`}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}

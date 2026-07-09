@@ -1,0 +1,70 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Discussion {
+  id        String   @id
+  question  String
+  context   String   @default("")
+  models    Json
+  rounds    Int
+  status    String
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  expiresAt DateTime @map("expires_at")
+
+  turns  Turn[]
+  events DiscussionEvent[]
+  brief  Brief?
+
+  @@map("discussions")
+}
+
+model Turn {
+  id           String   @id
+  discussionId String   @map("discussion_id")
+  model        String
+  alias        String
+  round        Int
+  phase        String
+  status       String
+  content      String   @default("")
+  payload      Json     @default("{}")
+  latencyMs    Int?     @map("latency_ms")
+  error        String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+
+  @@index([discussionId, round, createdAt], map: "turns_discussion_round_idx")
+  @@map("turns")
+}
+
+model DiscussionEvent {
+  id           BigInt   @id @default(autoincrement())
+  discussionId String   @map("discussion_id")
+  type         String
+  payload      Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+
+  @@index([discussionId, id], map: "discussion_events_discussion_id_idx")
+  @@map("discussion_events")
+}
+
+model Brief {
+  discussionId String   @id @map("discussion_id")
+  status       String
+  payload      Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  discussion Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+
+  @@map("briefs")
+}
