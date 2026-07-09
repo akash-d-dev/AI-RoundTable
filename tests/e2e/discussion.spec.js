@@ -5,7 +5,7 @@ test("user can create an auditable decision room", async ({ page }) => {
 
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
   await expect(page.getByRole("button", { name: "auditable" })).toHaveClass(/bg-ink/);
-  await expect(page.getByText("Mesh 10")).toBeVisible();
+  await expect(page.getByText("Mesh hits: 10")).toBeVisible();
 
   await page.getByPlaceholder("Ask the council...").fill(
     "Which MVP direction should our hackathon team choose for the auditable AI room?",

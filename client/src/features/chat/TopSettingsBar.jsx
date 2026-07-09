@@ -77,7 +77,9 @@ export function TopSettingsBar({
             </select>
           </label>
 
-          <span className="rounded-full bg-slate-100 px-3 py-1.5 font-bold text-slate-600">Mesh {meshCalls}</span>
+          <span className="rounded-full bg-slate-100 px-3 py-1.5 font-bold text-slate-600" title="Estimated Mesh API calls for this chat">
+            Mesh hits: {meshCalls}
+          </span>
         </div>
 
         <details className="mt-3 text-sm">
