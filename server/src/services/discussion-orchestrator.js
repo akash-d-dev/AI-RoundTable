@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { turnPayloadSchema } from "../../../shared/contracts.js";
-import { buildCritiqueMessages, buildRoundZeroMessages } from "../prompts/participant.js";
+import { regularTurnPayloadSchema, turnPayloadSchema } from "../../../shared/contracts.js";
+import {
+  buildCritiqueMessages,
+  buildRegularDebateMessages,
+  buildRegularRoundZeroMessages,
+  buildRoundZeroMessages,
+} from "../prompts/participant.js";
 import { compactError, safeJsonParse } from "./json.js";
 import { OrganizerService } from "./organizer.js";
 
@@ -15,13 +20,14 @@ export class DiscussionOrchestrator {
     this.abortControllers = new Map();
   }
 
-  async create({ question, context, models, rounds }) {
+  async create({ question, context, mode = "auditable", models, rounds }) {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
     const discussion = {
       id: randomUUID(),
       question,
       context,
+      mode,
       models,
       rounds,
       status: "queued",
@@ -62,7 +68,7 @@ export class DiscussionOrchestrator {
     this.throwIfAborted(signal);
 
     for (let round = 1; round <= discussion.rounds; round += 1) {
-      await this.store.addEvent(discussionId, "stage_started", { stage: "critique", round });
+      await this.store.addEvent(discussionId, "stage_started", { stage: discussion.mode === "regular" ? "debate" : "critique", round });
       await this.runCritiqueRound(discussion, round, signal);
       this.throwIfAborted(signal);
     }
@@ -79,17 +85,23 @@ export class DiscussionOrchestrator {
 
   async runRoundZero(discussion, signal) {
     const startedAt = Date.now();
-    const sharedMessages = buildRoundZeroMessages({
-      question: discussion.question,
-      context: discussion.context,
-      alias: "independent participant",
-    });
-
     let rows;
     try {
       rows = await this.meshGateway.compareInitial({
         models: discussion.models,
-        messages: sharedMessages,
+        messages:
+          discussion.mode === "regular"
+            ? buildRegularRoundZeroMessages({
+                question: discussion.question,
+                context: discussion.context,
+                model: "each selected model",
+              })
+            : buildRoundZeroMessages({
+                question: discussion.question,
+                context: discussion.context,
+                alias: "independent participant",
+              }),
+        mode: discussion.mode,
         signal,
       });
     } catch (error) {
@@ -107,6 +119,7 @@ export class DiscussionOrchestrator {
           content: row.content,
           error: row.error,
           latencyMs: row.latencyMs ?? Date.now() - startedAt,
+          mode: discussion.mode,
         }),
       ),
     );
@@ -120,28 +133,39 @@ export class DiscussionOrchestrator {
       discussion.models.map(async (model, index) => {
         const alias = ALIASES[index] ?? `Model ${index + 1}`;
         const startedAt = Date.now();
-        const ownTurns = completedTurns.filter((turn) => turn.model === model);
-        const peerTurns = completedTurns.filter((turn) => turn.model !== model);
-        const messages = buildCritiqueMessages({
-          question: discussion.question,
-          context: discussion.context,
-          alias,
-          round,
-          remainingRounds: discussion.rounds - round,
-          ownTurns,
-          peerTurns,
-        });
+        const messages =
+          discussion.mode === "regular"
+            ? buildRegularDebateMessages({
+                question: discussion.question,
+                context: discussion.context,
+                model,
+                round,
+                priorTurns: completedTurns,
+              })
+            : buildCritiqueMessages({
+                question: discussion.question,
+                context: discussion.context,
+                alias,
+                round,
+                remainingRounds: discussion.rounds - round,
+                ownTurns: completedTurns.filter((turn) => turn.model === model),
+                peerTurns: completedTurns.filter((turn) => turn.model !== model),
+              });
 
         try {
-          const content = await this.meshGateway.completeJson({ model, messages, signal });
+          const content =
+            discussion.mode === "regular"
+              ? await this.meshGateway.completeText({ model, messages, mode: discussion.mode, signal })
+              : await this.meshGateway.completeJson({ model, messages, mode: discussion.mode, signal });
           await this.recordTurn({
             discussionId: discussion.id,
             model,
             alias,
             round,
-            phase: "critique",
+            phase: discussion.mode === "regular" ? "debate" : "critique",
             content,
             latencyMs: Date.now() - startedAt,
+            mode: discussion.mode,
           });
         } catch (error) {
           await this.recordTurn({
@@ -149,24 +173,23 @@ export class DiscussionOrchestrator {
             model,
             alias,
             round,
-            phase: "critique",
+            phase: discussion.mode === "regular" ? "debate" : "critique",
             content: "",
             error: compactError(error),
             latencyMs: Date.now() - startedAt,
+            mode: discussion.mode,
           });
         }
       }),
     );
   }
 
-  async recordTurn({ discussionId, model, alias, round, phase, content, error, latencyMs }) {
-    const parsed = safeJsonParse(content, {});
+  async recordTurn({ discussionId, model, alias, round, phase, content, error, latencyMs, mode }) {
     const payload = error
       ? {}
-      : turnPayloadSchema.parse({
-          ...parsed,
-          claims: prefixClaimIds(parsed.claims ?? [], model, round),
-        });
+      : mode === "regular"
+        ? regularTurnPayloadSchema.parse({ text: content })
+        : parseAuditablePayload(content, model, round);
 
     const turn = {
       id: randomUUID(),
@@ -212,4 +235,12 @@ function prefixClaimIds(claims, model, round) {
     ...claim,
     id: `${model.replace(/[^a-z0-9]/gi, "_")}_r${round}_${claim.id || index + 1}`,
   }));
+}
+
+function parseAuditablePayload(content, model, round) {
+  const parsed = safeJsonParse(content, {});
+  return turnPayloadSchema.parse({
+    ...parsed,
+    claims: prefixClaimIds(parsed.claims ?? [], model, round),
+  });
 }

@@ -16,3 +16,42 @@ test("user can create an auditable decision room", async ({ page }) => {
   await expect(page.getByText("Auditable summary")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Audit trail is the product edge")).toBeVisible();
 });
+
+test("user can create a regular free debate", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "regular" }).click();
+  await page.getByPlaceholder("Ask the council...").fill(
+    "Which MVP direction should our hackathon team choose for a fun council debate?",
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect(page.getByText("Round 1 · Debate")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("The debate converged on a narrow, polished workflow", { exact: false })).toBeVisible();
+  await expect(page.getByText("Details")).toHaveCount(0);
+});
+
+test("regular and auditable tabs retain separate discussion sessions", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
+  await page.getByPlaceholder("Ask the council...").fill(
+    "Which MVP direction should our hackathon team choose for the auditable session?",
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Auditable summary")).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: "regular" }).click();
+  await expect(page.getByText("AI Council · Regular")).toBeVisible();
+  await expect(page.getByText("Auditable summary")).toHaveCount(0);
+
+  await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
+  await page.getByPlaceholder("Ask the council...").fill(
+    "Which MVP direction should our hackathon team choose for the regular session?",
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: "auditable" }).click();
+  await expect(page.getByText("Auditable summary")).toBeVisible();
+  await expect(page.getByText("Final summary")).toHaveCount(0);
+});

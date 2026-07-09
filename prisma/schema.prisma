@@ -10,6 +10,7 @@ model Discussion {
   id        String   @id
   question  String
   context   String   @default("")
+  mode      String   @default("auditable")
   models    Json
   rounds    Int
   status    String

@@ -29,11 +29,10 @@ export function TopSettingsBar({
               <button
                 key={value}
                 type="button"
-                disabled={isLocked}
                 onClick={() => onModeChange(value)}
                 className={`focus-ring rounded-xl px-3 py-1.5 font-semibold capitalize transition ${
                   mode === value ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100"
-                } disabled:cursor-not-allowed disabled:opacity-60`}
+                }`}
               >
                 {value}
               </button>

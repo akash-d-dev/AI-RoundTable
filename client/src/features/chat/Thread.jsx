@@ -21,7 +21,7 @@ export function Thread({ prompt, snapshot, mode, status }) {
   const bottomRef = useRef(null);
   const turns = snapshot?.turns ?? [];
   const brief = snapshot?.brief;
-  const items = useMemo(() => buildThreadItems(turns), [turns]);
+  const items = useMemo(() => buildThreadItems(turns, mode), [turns, mode]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -65,7 +65,7 @@ export function Thread({ prompt, snapshot, mode, status }) {
   );
 }
 
-function buildThreadItems(turns) {
+function buildThreadItems(turns, mode) {
   const items = [];
   let currentRound = null;
 
@@ -75,7 +75,7 @@ function buildThreadItems(turns) {
       items.push({
         type: "stage",
         key: `stage-${turn.round}`,
-        label: turn.round === 0 ? "Round 0 · Independent" : `Round ${turn.round} · Critique`,
+        label: turn.round === 0 ? "Round 0 · Independent" : `Round ${turn.round} · ${mode === "regular" ? "Debate" : "Critique"}`,
       });
     }
     items.push({ type: "turn", turn });

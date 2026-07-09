@@ -1,5 +1,5 @@
 import { briefSchema } from "../../../shared/contracts.js";
-import { buildOrganizerMessages, organizerResponseFormat } from "../prompts/organizer.js";
+import { buildOrganizerMessages, buildRegularOrganizerMessages, organizerResponseFormat } from "../prompts/organizer.js";
 import { config } from "../config.js";
 import { safeJsonParse } from "./json.js";
 
@@ -18,6 +18,20 @@ export class OrganizerService {
   }
 
   async createBrief({ discussion, turns, signal }) {
+    if (discussion.mode === "regular") {
+      const outcome = await this.meshGateway.completeText({
+        model: config.organizerModel,
+        messages: buildRegularOrganizerMessages({
+          question: discussion.question,
+          context: discussion.context,
+          turns,
+        }),
+        mode: discussion.mode,
+        signal,
+      });
+      return emptyBrief(outcome || "The organizer could not produce a debate summary.");
+    }
+
     const messages = buildOrganizerMessages({
       question: discussion.question,
       context: discussion.context,
@@ -61,6 +75,19 @@ export function validateBriefSources(brief, turns) {
 function fallbackBrief() {
   return {
     outcome: "The organizer could not produce a complete structured brief.",
+    agreements: [],
+    disagreements: [],
+    tradeOffs: [],
+    assumptions: [],
+    unresolvedQuestions: [],
+    opinionChanges: [],
+    invalidItems: [],
+  };
+}
+
+function emptyBrief(outcome) {
+  return {
+    outcome,
     agreements: [],
     disagreements: [],
     tradeOffs: [],

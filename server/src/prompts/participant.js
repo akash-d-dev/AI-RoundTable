@@ -57,6 +57,53 @@ export function buildCritiqueMessages({
   ];
 }
 
+export function buildRegularRoundZeroMessages({ question, context, model }) {
+  return [
+    {
+      role: "system",
+      content: [
+        `You are ${model} in a free-form multi-model debate.`,
+        "Answer freely. Be sharp, opinionated, and useful. No JSON.",
+        "Stay on the user's topic. Do not invent citations or pretend to be the user.",
+      ].join("\n"),
+    },
+    {
+      role: "user",
+      content: [
+        `Question: ${question}`,
+        context ? `Context: ${context}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    },
+  ];
+}
+
+export function buildRegularDebateMessages({ question, context, model, round, priorTurns }) {
+  return [
+    {
+      role: "system",
+      content: [
+        `You are ${model} in round ${round} of a free-form multi-model debate.`,
+        "React to the other models, argue your case, joke lightly if natural, and change your mind if convinced.",
+        "Do not force a structure or return JSON.",
+        "Stay on the user's topic. Do not invent citations or pretend to be the user.",
+      ].join("\n"),
+    },
+    {
+      role: "user",
+      content: [
+        `Question: ${question}`,
+        context ? `Context: ${context}` : "",
+        "Transcript so far:",
+        priorTurns.map((turn) => `${turn.model} (round ${turn.round}):\n${turn.content}`).join("\n\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    },
+  ];
+}
+
 function publicTurn(turn) {
   return {
     turnId: turn.id,

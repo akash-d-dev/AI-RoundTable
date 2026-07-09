@@ -5,7 +5,6 @@ export function shortModelName(model) {
   if (label) {
     return label
       .replace("GPT 4o Mini", "GPT Mini")
-      .replace("Claude Haiku 4.5", "Haiku")
       .replace("Gemini 2.5 Flash", "Gemini")
       .replace("DeepSeek Chat", "DeepSeek");
   }

@@ -14,12 +14,13 @@ export const PROMPT_LIMITS = {
   question: 8_000,
   context: 16_000,
   maxTokens: 1_100,
+  regularMaxTokens: 1_600,
 };
 
 export const DEFAULT_MODELS = [
   "openai/gpt-4o-mini",
-  "anthropic/claude-haiku-4.5",
   "google/gemini-2.5-flash",
+  "amazon/nova-micro-v1",
 ];
 
 export const CURATED_MODELS = [
@@ -30,22 +31,22 @@ export const CURATED_MODELS = [
     roleHint: "Pragmatic generalist",
   },
   {
-    id: "anthropic/claude-haiku-4.5",
-    label: "Claude Haiku 4.5",
-    provider: "Anthropic",
-    roleHint: "Careful critic",
-  },
-  {
     id: "google/gemini-2.5-flash",
     label: "Gemini 2.5 Flash",
     provider: "Google",
     roleHint: "Fast structured thinker",
   },
   {
-    id: "xai/grok-4",
-    label: "Grok 4",
-    provider: "xAI",
-    roleHint: "Red team voice",
+    id: "amazon/nova-micro-v1",
+    label: "Nova Micro",
+    provider: "Amazon",
+    roleHint: "Fast concise responder",
+  },
+  {
+    id: "mistral/mistral-large-3-675b-instruct",
+    label: "Mistral Large 3",
+    provider: "Mistral",
+    roleHint: "Deep strategic reasoner",
   },
   {
     id: "deepseek/deepseek-chat",
@@ -58,6 +59,7 @@ export const CURATED_MODELS = [
 export const createDiscussionSchema = z.object({
   question: z.string().trim().min(12).max(PROMPT_LIMITS.question),
   context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
+  mode: z.enum(["regular", "auditable"]).default("auditable"),
   models: z
     .array(z.string().trim().min(3))
     .min(MODEL_LIMITS.min)
@@ -87,6 +89,10 @@ export const turnPayloadSchema = z.object({
   newInsight: z.string().default(""),
   changedPosition: z.boolean().default(false),
   changeReason: z.string().default(""),
+});
+
+export const regularTurnPayloadSchema = z.object({
+  text: z.string(),
 });
 
 export const briefItemSchema = z.object({

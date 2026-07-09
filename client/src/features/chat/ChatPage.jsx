@@ -11,33 +11,29 @@ const DEFAULT_CONTEXT =
 export function ChatPage() {
   const [mode, setMode] = useState("auditable");
   const [models, setModels] = useState([]);
-  const [selectedModels, setSelectedModels] = useState(DEFAULT_MODELS);
-  const [rounds, setRounds] = useState(2);
-  const [context, setContext] = useState(DEFAULT_CONTEXT);
-  const [input, setInput] = useState("");
-  const [activePrompt, setActivePrompt] = useState("");
-  const [discussionId, setDiscussionId] = useState(null);
-  const [snapshot, setSnapshot] = useState(null);
-  const [error, setError] = useState("");
+  const [sessions, setSessions] = useState(() => createModeState());
+
+  const session = sessions[mode];
+  const { activePrompt, context, discussionId, error, input, rounds, selectedModels, snapshot } = session;
 
   const status = snapshot?.discussion?.status ?? (discussionId ? "queued" : "idle");
+  const discussionMode = snapshot?.discussion?.mode ?? mode;
   const isLocked = ["queued", "running"].includes(status);
   const canCancel = Boolean(discussionId && isLocked);
 
   const refresh = useCallback((id = discussionId) => {
     if (!id) return Promise.resolve();
     return getDiscussion(id)
-      .then(setSnapshot)
-      .catch((err) => setError(err.message));
-  }, [discussionId]);
+      .then((nextSnapshot) => updateModeSession(mode, (current) => (current.discussionId === id ? { ...current, snapshot: nextSnapshot } : current)))
+      .catch((err) => updateModeSession(mode, (current) => ({ ...current, error: err.message })));
+  }, [discussionId, mode]);
 
   useEffect(() => {
     getModels()
       .then(({ models: rows }) => {
         setModels(rows);
-        setSelectedModels(rows.slice(0, 3).map((model) => model.id));
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => updateModeSession(mode, (current) => ({ ...current, error: err.message })));
   }, []);
 
   useEffect(() => {
@@ -45,7 +41,7 @@ export function ChatPage() {
     refresh(discussionId);
     const close = openDiscussionEvents(discussionId, {
       onEvent: () => refresh(discussionId),
-      onError: () => setError("Live stream interrupted. Polling will keep refreshing."),
+      onError: () => updateModeSession(mode, (current) => ({ ...current, error: "Live stream interrupted. Polling will keep refreshing." })),
     });
     const fallback = setInterval(() => refresh(discussionId), 5000);
     return () => {
@@ -62,10 +58,12 @@ export function ChatPage() {
 
   function toggleModel(id) {
     if (isLocked) return;
-    setSelectedModels((current) => {
-      if (current.includes(id)) return current.filter((model) => model !== id);
-      if (current.length >= 5) return current;
-      return [...current, id];
+    updateModeSession(mode, (current) => {
+      if (current.selectedModels.includes(id)) {
+        return { ...current, selectedModels: current.selectedModels.filter((model) => model !== id) };
+      }
+      if (current.selectedModels.length >= 5) return current;
+      return { ...current, selectedModels: [...current.selectedModels, id] };
     });
   }
 
@@ -74,34 +72,35 @@ export function ChatPage() {
     const question = input.trim();
     if (!question || isLocked || selectedCountWarning) return;
 
-    setError("");
-    setSnapshot(null);
-    setActivePrompt(question);
+    updateModeSession(mode, (current) => ({ ...current, activePrompt: question, error: "", snapshot: null }));
 
     try {
       const { discussion } = await createDiscussion({
         question,
         context,
+        mode,
         models: selectedModels,
         rounds,
       });
-      setDiscussionId(discussion.id);
-      setSnapshot({ discussion, turns: [], brief: null });
-      setInput("");
+      updateModeSession(mode, (current) => ({
+        ...current,
+        discussionId: discussion.id,
+        input: "",
+        snapshot: { discussion, turns: [], brief: null },
+      }));
     } catch (err) {
-      setError(err.message);
-      setDiscussionId(null);
+      updateModeSession(mode, (current) => ({ ...current, discussionId: null, error: err.message }));
     }
   }
 
   async function cancel() {
     if (!discussionId) return;
-    setError("");
+    updateModeSession(mode, (current) => ({ ...current, error: "" }));
     try {
       await cancelDiscussion(discussionId);
       await refresh(discussionId);
     } catch (err) {
-      setError(err.message);
+      updateModeSession(mode, (current) => ({ ...current, error: err.message }));
     }
   }
 
@@ -114,17 +113,17 @@ export function ChatPage() {
         selectedModels={selectedModels}
         onToggleModel={toggleModel}
         rounds={rounds}
-        onRoundsChange={setRounds}
+        onRoundsChange={(nextRounds) => updateModeSession(mode, (current) => ({ ...current, rounds: nextRounds }))}
         context={context}
-        onContextChange={setContext}
+        onContextChange={(nextContext) => updateModeSession(mode, (current) => ({ ...current, context: nextContext }))}
         isLocked={isLocked}
       />
 
-      <Thread prompt={activePrompt} snapshot={snapshot} mode={mode} status={status} />
+      <Thread prompt={activePrompt} snapshot={snapshot} mode={discussionMode} status={status} />
 
       <Composer
         value={input}
-        onChange={setInput}
+        onChange={(nextInput) => updateModeSession(mode, (current) => ({ ...current, input: nextInput }))}
         onSubmit={submit}
         onCancel={cancel}
         isLocked={isLocked}
@@ -133,4 +132,31 @@ export function ChatPage() {
       />
     </main>
   );
+
+  function updateModeSession(targetMode, updater) {
+    setSessions((current) => ({
+      ...current,
+      [targetMode]: updater(current[targetMode]),
+    }));
+  }
+}
+
+function createModeState() {
+  return {
+    regular: createSession(),
+    auditable: createSession(),
+  };
+}
+
+function createSession() {
+  return {
+    activePrompt: "",
+    context: DEFAULT_CONTEXT,
+    discussionId: null,
+    error: "",
+    input: "",
+    rounds: 2,
+    selectedModels: DEFAULT_MODELS,
+    snapshot: null,
+  };
 }

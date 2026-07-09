@@ -17,7 +17,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Which MVP direction should our hackathon team choose for the auditable AI room?",
         context: "Judges care about uniqueness, polish, completeness, and real-world utility.",
-        models: ["openai/gpt-4o-mini", "anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"],
+        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1", "google/gemini-2.5-flash"],
         rounds: 1,
       },
     });
@@ -32,8 +32,46 @@ describe("discussion routes", () => {
     });
 
     expect(snapshot.turns).toHaveLength(6);
+    expect(snapshot.discussion.mode).toBe("auditable");
+    expect(snapshot.turns.every((turn) => turn.payload.claims.length > 0)).toBe(true);
     expect(snapshot.brief.payload.agreements.length).toBeGreaterThan(0);
     expect(snapshot.brief.payload.invalidItems).toHaveLength(0);
+    await app.close();
+  });
+
+  it("creates a regular free-text debate with a plain outcome brief", async () => {
+    const store = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const app = await buildApp({ store, orchestrator });
+
+    const createResponse = await app.inject({
+      method: "POST",
+      url: "/api/discussions",
+      payload: {
+        question: "Which MVP direction should our hackathon team choose for a fun council debate?",
+        context: "Judges care about uniqueness and polish.",
+        mode: "regular",
+        models: ["openai/gpt-4o-mini", "mistral/mistral-large-3-675b-instruct"],
+        rounds: 1,
+      },
+    });
+
+    expect(createResponse.statusCode).toBe(201);
+    const id = createResponse.json().discussion.id;
+    const snapshot = await waitFor(async () => {
+      const response = await app.inject({ method: "GET", url: `/api/discussions/${id}` });
+      const body = response.json();
+      return body.discussion.status === "completed" ? body : null;
+    });
+
+    expect(snapshot.discussion.mode).toBe("regular");
+    expect(snapshot.turns).toHaveLength(4);
+    expect(snapshot.turns.every((turn) => turn.payload.text === turn.content)).toBe(true);
+    expect(snapshot.turns.some((turn) => turn.payload.claims)).toBe(false);
+    expect(snapshot.brief.payload.outcome).toContain("The debate converged");
+    expect(snapshot.brief.payload.agreements).toEqual([]);
+    expect(snapshot.brief.payload.invalidItems).toEqual([]);
     await app.close();
   });
 });

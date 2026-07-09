@@ -17,9 +17,9 @@ export class MeshGateway {
         : null);
   }
 
-  async compareInitial({ models, messages, signal }) {
+  async compareInitial({ models, messages, mode = "auditable", signal }) {
     if (this.fake) {
-      return fakeInitialTurns(models);
+      return mode === "regular" ? fakeRegularInitialTurns(models) : fakeInitialTurns(models);
     }
 
     const result = await this.client.compare.create(
@@ -28,7 +28,7 @@ export class MeshGateway {
         messages,
         skip_comparison: true,
         temperature: 0.35,
-        max_tokens: PROMPT_LIMITS.maxTokens,
+        max_tokens: maxTokensForMode(mode),
       },
       { signal },
     );
@@ -36,7 +36,7 @@ export class MeshGateway {
     return normalizeCompareResult(result, models);
   }
 
-  async completeJson({ model, messages, responseFormat, signal }) {
+  async completeJson({ model, messages, responseFormat, mode = "auditable", signal }) {
     if (this.fake) {
       return fakeCompletion(model, messages);
     }
@@ -46,8 +46,26 @@ export class MeshGateway {
         model,
         messages,
         temperature: 0.25,
-        max_tokens: PROMPT_LIMITS.maxTokens,
+        max_tokens: maxTokensForMode(mode),
         ...(responseFormat ? { response_format: responseFormat } : { response_format: { type: "json_object" } }),
+      },
+      { signal },
+    );
+
+    return response.choices?.[0]?.message?.content ?? "";
+  }
+
+  async completeText({ model, messages, mode = "regular", signal }) {
+    if (this.fake) {
+      return fakeRegularCompletion(model, messages);
+    }
+
+    const response = await this.client.chat.completions.create(
+      {
+        model,
+        messages,
+        temperature: 0.65,
+        max_tokens: maxTokensForMode(mode),
       },
       { signal },
     );
@@ -108,6 +126,21 @@ function fakeInitialTurns(models) {
       changedPosition: false,
       changeReason: "",
     }),
+    error: null,
+    usage: null,
+    latencyMs: 300 + index * 120,
+  }));
+}
+
+function fakeRegularInitialTurns(models) {
+  return models.map((model, index) => ({
+    model,
+    content:
+      index === 0
+        ? "Start narrow. A single polished workflow gives the room something real to argue about instead of another generic AI demo."
+        : index === 1
+          ? "I would lead with the technical differentiator, but only if the user can feel it in the first minute. Clever plumbing is not a demo."
+          : "Broad appeal is tempting, but it often means a blurry story. Pick one hard decision and make the debate memorable.",
     error: null,
     usage: null,
     latencyMs: 300 + index * 120,
@@ -185,6 +218,19 @@ function fakeCompletion(model, messages) {
       },
     ],
   });
+}
+
+function fakeRegularCompletion(model, messages) {
+  const transcript = messages.at(-1)?.content ?? "";
+  if (transcript.includes("Debate transcript:")) {
+    return "The debate converged on a narrow, polished workflow with a visible technical edge. The models disagreed on how much breadth to sacrifice, but all treated a crisp first-minute experience as the deciding factor.";
+  }
+
+  return `${model} pushes the group to make the trade-off explicit: a focused story wins, but the differentiator has to be visible enough that it does not feel like infrastructure homework.`;
+}
+
+function maxTokensForMode(mode) {
+  return mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.maxTokens;
 }
 
 function sourceIds(turns = [], start, count) {

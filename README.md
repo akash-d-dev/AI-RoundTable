@@ -1,12 +1,14 @@
 # Auditable AI Decision Room
 
 Hackathon MVP for [Mesh Hack 2026](https://hack.meshapi.ai/).
-Ask one important question, let several Mesh-routed models deliberate, then inspect a neutral brief backed by exact source turns.
+Ask one important question, let several Mesh-routed models deliberate, then either inspect an auditable brief or read a concise free-form debate wrap-up.
 
 ## Why This Is Different
 
-Generic AI council apps already compare and summarize model answers.
-This app focuses on auditability.
+Regular mode is a free-form council debate.
+Models see prior messages under their real names and reply in natural prose before receiving a short plain-language wrap-up.
+
+Auditable mode focuses on auditability.
 Every model first answers independently.
 Later rounds use anonymized peer turns so models can critique without brand bias.
 The final organizer is not allowed to add new reasoning.
@@ -17,7 +19,7 @@ Each brief item must cite real turn IDs, and the backend rejects unsupported org
 - React and Vite frontend with setup, live room, transcript, and brief views.
 - Fastify backend with a single visible Mesh gateway.
 - Mesh Compare API for independent round-zero fan-out.
-- Mesh Chat Completions for critique rounds and organizer synthesis.
+- Mode-aware Mesh Chat Completions for free-form debates or structured critiques and synthesis.
 - Server-Sent Events for live progress and reconnect recovery.
 - PostgreSQL persistence when `DATABASE_URL` is set.
 - In-memory store for local demos and deterministic tests.
@@ -28,8 +30,9 @@ Each brief item must cite real turn IDs, and the backend rejects unsupported org
 
 All inference routes through `server/src/services/mesh-client.js`.
 Round zero calls `client.compare.create()` with `skip_comparison: true`.
-Critique rounds call `client.chat.completions.create()`.
-The neutral organizer also calls `client.chat.completions.create()` with structured output.
+Later rounds call `client.chat.completions.create()`.
+Regular uses plain text throughout.
+Auditable uses JSON turn payloads and a structured organizer response.
 No Mesh key is ever sent to the browser.
 
 ## Local Setup
@@ -113,11 +116,10 @@ The production server serves the built Vite app and Fastify API from one origin.
 
 1. Start a room with the seeded hackathon MVP question.
 2. Point out the Mesh badge and estimated call count.
-3. Show round zero independent positions.
-4. Show critique turns where models challenge each other and record position changes.
-5. Open the final brief.
-6. Click citations to jump from summary items to exact source turns.
-7. Explain that consensus is not treated as truth, because unsupported organizer claims are rejected.
+3. In Regular, show the free-form debate and its short final wrap-up.
+4. In Auditable, show round zero independent positions and critique turns.
+5. Open the final brief and click citations to jump to exact source turns.
+6. Explain that consensus is not treated as truth, because unsupported organizer claims are rejected.
 
 ## Limitations
 

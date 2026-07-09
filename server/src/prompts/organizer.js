@@ -41,6 +41,30 @@ export function buildOrganizerMessages({ question, context, turns }) {
   ];
 }
 
+export function buildRegularOrganizerMessages({ question, context, turns }) {
+  return [
+    {
+      role: "system",
+      content: [
+        "Write a short plain-language wrap-up of the debate.",
+        "Do not add new ideas, facts, recommendations, or citations.",
+        "Return one short outcome paragraph only.",
+      ].join("\n"),
+    },
+    {
+      role: "user",
+      content: [
+        `Question: ${question}`,
+        context ? `Context: ${context}` : "",
+        "Debate transcript:",
+        turns.map((turn) => `${turn.model} (round ${turn.round}):\n${turn.content}`).join("\n\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    },
+  ];
+}
+
 export const organizerResponseFormat = {
   type: "json_schema",
   json_schema: {
