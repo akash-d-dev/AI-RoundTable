@@ -28,3 +28,25 @@ textarea {
 .focus-ring {
   @apply focus:outline-none focus:ring-2 focus:ring-mesh focus:ring-offset-2;
 }
+
+.composer-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.composer-scrollbar::-webkit-scrollbar {
+  width: 8px;
+}
+
+.composer-scrollbar::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.composer-scrollbar:hover {
+  scrollbar-color: rgb(148 163 184) transparent;
+}
+
+.composer-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgb(148 163 184);
+}

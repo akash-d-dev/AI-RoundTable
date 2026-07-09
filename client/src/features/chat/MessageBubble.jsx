@@ -3,20 +3,27 @@ import { MarkdownContent } from "./MarkdownContent.jsx";
 
 export function UserBubble({ text }) {
   return (
-    <article className="ml-auto max-w-[88%] rounded-2xl bg-ink px-3 py-2 text-sm leading-6 text-white shadow-sm">
+    <article className="ml-auto max-w-[88%] rounded-2xl bg-ink px-5 py-3 text-[15.5px] leading-7 text-white shadow-sm">
       <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-300">You</p>
       <p className="whitespace-pre-wrap">{text}</p>
     </article>
   );
 }
 
-export function StageMarker({ label }) {
+export function StageMarker({ label, collapsed, onToggle }) {
   return (
     <div className="flex items-center gap-2 py-1">
       <div className="h-px flex-1 bg-slate-200" />
-      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        aria-label={`${collapsed ? "Expand" : "Collapse"} ${label}`}
+        className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 transition hover:border-slate-300 hover:text-slate-700"
+      >
         {label}
-      </span>
+        <span aria-hidden="true" className="text-sm leading-none">{collapsed ? "+" : "−"}</span>
+      </button>
       <div className="h-px flex-1 bg-slate-200" />
     </div>
   );
@@ -36,22 +43,13 @@ export function ModelBubble({ turn, mode }) {
   return (
     <article
       id={`turn-${turn.id}`}
-      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+      className="scroll-mt-28 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-[15.5px] shadow-sm"
     >
       <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="font-bold text-mesh">{turn.alias}</span>
-        <span className="text-slate-400">·</span>
         <span className="font-semibold text-slate-600">{shortModelName(turn.model)}</span>
         <span className="text-slate-400">·</span>
         <span className="font-medium text-slate-500">
           round {turn.round} · {turn.latencyMs ?? 0}ms
-        </span>
-        <span
-          className={`ml-auto rounded-full px-2 py-0.5 font-bold ${
-            turn.status === "completed" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
-          }`}
-        >
-          {turn.status}
         </span>
       </div>
 

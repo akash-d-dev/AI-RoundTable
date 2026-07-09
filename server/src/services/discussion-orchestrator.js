@@ -286,13 +286,20 @@ export class DiscussionOrchestrator {
     if (!discussion?.conversationId) return;
     const conversation = await this.store.getConversation(discussion.conversationId);
     if (!conversation) return;
-    const [turns, brief] = await Promise.all([
-      this.store.listTurns(discussionId),
-      this.store.getBrief(discussionId),
-    ]);
+    const snapshot = await this.store.conversationSnapshot(discussion.conversationId);
+    const archivedExchange = snapshot?.exchanges.at(-3);
     const expiresAt = new Date(Date.now() + this.retentionHours * 60 * 60 * 1000).toISOString();
+    if (!archivedExchange || conversation.memory.includes(`Exchange ${archivedExchange.discussion.exchangeIndex}:`)) {
+      await this.store.updateConversation(discussion.conversationId, { expiresAt });
+      return;
+    }
     await this.store.updateConversation(discussion.conversationId, {
-      memory: updateConversationMemory({ memory: conversation.memory, discussion, turns, brief }),
+      memory: updateConversationMemory({
+        memory: conversation.memory,
+        discussion: archivedExchange.discussion,
+        turns: archivedExchange.turns,
+        brief: archivedExchange.brief,
+      }),
       expiresAt,
     });
   }

@@ -15,7 +15,7 @@ export function SummaryBlock({ brief, mode }) {
 
   if (mode === "regular") {
     return (
-      <section className="rounded-2xl border border-slate-200 bg-white px-3 py-3 text-sm shadow-sm">
+      <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-[15.5px] shadow-sm">
         <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">Final summary</p>
         <MarkdownContent text={payload.outcome} className="mt-2 leading-6 text-slate-800" />
       </section>
@@ -23,7 +23,7 @@ export function SummaryBlock({ brief, mode }) {
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white px-3 py-3 text-sm shadow-sm">
+    <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-[15.5px] shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">Auditable summary</p>
         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">source checked</span>

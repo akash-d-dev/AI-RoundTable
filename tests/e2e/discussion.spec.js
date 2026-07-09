@@ -54,3 +54,59 @@ test("regular and auditable tabs retain separate discussion sessions", async ({ 
   await expect(page.getByText("Auditable summary")).toBeVisible();
   await expect(page.getByText("Final summary")).toHaveCount(0);
 });
+
+test("a follow-up keeps the conversation after changing models and reloading", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "regular" }).click();
+  await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
+  await page.getByPlaceholder("Ask the council...").fill("What is the strongest MVP direction?");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+  await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Mistral Large 3" }).click();
+  await page.getByRole("button", { name: "GPT Mini" }).click();
+  await page.getByPlaceholder("Ask the council...").fill("How should we refine that direction?");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+
+  await expect(page.getByText("Final summary")).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByText("What is the strongest MVP direction?")).toBeVisible();
+  await expect(page.getByText("Mistral Large 3").first()).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: "regular" }).click();
+  await expect(page.getByText("What is the strongest MVP direction?")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("How should we refine that direction?")).toBeVisible();
+  await expect(page.getByText("Final summary")).toHaveCount(2);
+});
+
+test("round collapsing is persisted independently for each mode", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
+  await page.getByPlaceholder("Ask the council...").fill("Show me an auditable collapse test.");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect(page.getByText("Auditable summary")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Collapse Round 0 · Independent" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Collapse all rounds" }).click();
+  await expect(page.getByText("Show me an auditable collapse test.")).toBeVisible();
+  await expect(page.getByText("Auditable summary")).toBeVisible();
+  await expect(page.getByText("Round 0 · Independent")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "regular" }).click();
+  await expect(page.getByRole("button", { name: "Collapse all rounds" })).toBeVisible();
+
+  await page.getByRole("button", { name: "auditable" }).click();
+  await expect(page.getByRole("button", { name: "Expand all rounds" })).toBeVisible();
+  await expect(page.getByText("Round 0 · Independent")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Expand all rounds" }).click();
+  const roundZero = page.getByRole("button", { name: "Collapse Round 0 · Independent" });
+  await expect(roundZero).toHaveAttribute("aria-expanded", "true");
+
+  await roundZero.click();
+  await expect(page.getByRole("button", { name: "Expand Round 0 · Independent" })).toHaveAttribute("aria-expanded", "false");
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Expand Round 0 · Independent" })).toHaveAttribute("aria-expanded", "false");
+});

@@ -1,4 +1,4 @@
-import { createDiscussionSchema, CURATED_MODELS } from "../../../shared/contracts.js";
+import { createConversationSchema, createDiscussionSchema, createExchangeSchema, CURATED_MODELS } from "../../../shared/contracts.js";
 
 export async function discussionRoutes(app, { store, orchestrator }) {
   app.get("/models", async () => ({
@@ -10,6 +10,39 @@ export async function discussionRoutes(app, { store, orchestrator }) {
     const discussion = await orchestrator.create(payload);
     reply.code(201);
     return { discussion };
+  });
+
+  app.post("/conversations", async (request, reply) => {
+    const payload = createConversationSchema.parse(request.body);
+    const conversation = await orchestrator.createConversation({ mode: payload.mode, context: payload.context });
+    reply.code(201);
+    return { conversation, exchanges: [] };
+  });
+
+  app.get("/conversations/:id", async (request, reply) => {
+    const snapshot = await store.conversationSnapshot(request.params.id);
+    if (!snapshot) {
+      reply.code(404);
+      return { error: "Conversation not found" };
+    }
+    return snapshot;
+  });
+
+  app.post("/conversations/:id/exchanges", async (request, reply) => {
+    const payload = createExchangeSchema.parse(request.body);
+    const discussion = await orchestrator.createExchange({
+      conversationId: request.params.id,
+      question: payload.question,
+      context: payload.context,
+      models: payload.models,
+      rounds: payload.rounds,
+    });
+    if (!discussion) {
+      reply.code(404);
+      return { error: "Conversation not found" };
+    }
+    reply.code(201);
+    return { discussion, conversation: await store.conversationSnapshot(request.params.id) };
   });
 
   app.get("/discussions/:id", async (request, reply) => {

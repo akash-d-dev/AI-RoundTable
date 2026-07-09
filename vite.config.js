@@ -14,6 +14,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["server/**/*.test.js", "shared/**/*.test.js"],
+    include: ["client/**/*.test.js", "server/**/*.test.js", "shared/**/*.test.js"],
   },
 });

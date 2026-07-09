@@ -109,6 +109,70 @@ describe("discussion routes", () => {
     expect(snapshot.turns).toEqual([]);
     await app.close();
   });
+
+  it("continues a conversation with the current model roster and prior named history", async () => {
+    const store = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const app = await buildApp({ store, orchestrator });
+
+    const conversationResponse = await app.inject({
+      method: "POST",
+      url: "/api/conversations",
+      payload: { mode: "regular", context: "Keep answers concise." },
+    });
+    const conversationId = conversationResponse.json().conversation.id;
+
+    const firstResponse = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${conversationId}/exchanges`,
+      payload: {
+        question: "Which MVP direction should our team choose first?",
+        context: "Keep answers concise.",
+        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        rounds: 1,
+      },
+    });
+    const firstId = firstResponse.json().discussion.id;
+    await waitForDiscussion(app, firstId, "completed");
+
+    const secondResponse = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${conversationId}/exchanges`,
+      payload: {
+        question: "How should we refine that MVP direction?",
+        context: "Keep answers concise.",
+        models: ["google/gemini-2.5-flash", "mistral/mistral-large-3-675b-instruct"],
+        rounds: 1,
+      },
+    });
+    const secondId = secondResponse.json().discussion.id;
+    const secondSnapshot = await app.inject({ method: "GET", url: `/api/discussions/${secondId}` });
+
+    expect(secondSnapshot.json().discussion.models).toEqual([
+      "google/gemini-2.5-flash",
+      "mistral/mistral-large-3-675b-instruct",
+    ]);
+    expect(secondSnapshot.json().discussion.context).toContain("openai/gpt-4o-mini");
+    expect(secondSnapshot.json().discussion.context).toContain("amazon/nova-micro-v1");
+
+    await waitForDiscussion(app, secondId, "completed");
+    const thirdResponse = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${conversationId}/exchanges`,
+      payload: {
+        question: "Which detail should we validate next?",
+        context: "Keep answers concise.",
+        models: ["google/gemini-2.5-flash", "mistral/mistral-large-3-675b-instruct"],
+        rounds: 1,
+      },
+    });
+    await waitForDiscussion(app, thirdResponse.json().discussion.id, "completed");
+    const conversationSnapshot = await app.inject({ method: "GET", url: `/api/conversations/${conversationId}` });
+    expect(conversationSnapshot.json().exchanges).toHaveLength(3);
+    expect(conversationSnapshot.json().conversation.memory).toContain("Exchange 1");
+    await app.close();
+  });
 });
 
 async function waitFor(fn, attempts = 40) {
@@ -118,4 +182,12 @@ async function waitFor(fn, attempts = 40) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error("Timed out waiting for condition");
+}
+
+async function waitForDiscussion(app, id, status) {
+  return waitFor(async () => {
+    const response = await app.inject({ method: "GET", url: `/api/discussions/${id}` });
+    const body = response.json();
+    return body.discussion.status === status ? body : null;
+  });
 }

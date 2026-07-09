@@ -12,6 +12,29 @@ export async function createDiscussion(payload) {
   return readJson(response);
 }
 
+export async function createConversation(payload) {
+  const response = await fetch("/api/conversations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+export async function createExchange(conversationId, payload) {
+  const response = await fetch(`/api/conversations/${conversationId}/exchanges`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+export async function getConversation(id) {
+  const response = await fetch(`/api/conversations/${id}`);
+  return readJson(response);
+}
+
 export async function getDiscussion(id) {
   const response = await fetch(`/api/discussions/${id}`);
   return readJson(response);

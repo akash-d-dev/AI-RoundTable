@@ -1,6 +1,10 @@
+import { CURATED_MODELS } from "../../../../shared/contracts.js";
+
+const CURATED_LABELS = new Map(CURATED_MODELS.map((model) => [model.id, model.label]));
+
 export function shortModelName(model) {
   const value = typeof model === "string" ? model : model?.id;
-  const label = typeof model === "string" ? model : model?.label;
+  const label = typeof model === "string" ? CURATED_LABELS.get(model) : model?.label || CURATED_LABELS.get(value);
 
   if (label) {
     return label

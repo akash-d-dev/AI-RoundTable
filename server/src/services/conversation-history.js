@@ -12,9 +12,10 @@ export function buildConversationHistory({ memory, exchanges }) {
 }
 
 export function buildExchangeContext({ baseContext, memory, exchanges }) {
+  const history = buildConversationHistory({ memory, exchanges });
   return [
     baseContext ? `User context:\n${baseContext}` : "",
-    buildConversationHistory({ memory, exchanges }) ? `Conversation history:\n${buildConversationHistory({ memory, exchanges })}` : "",
+    history ? `Conversation history:\n${history}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
