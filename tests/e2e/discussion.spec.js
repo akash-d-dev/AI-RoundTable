@@ -12,13 +12,13 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-ink/);
+  await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
   await expect(page.getByText("Mesh hits: 10")).toBeVisible();
   await expect(page.getByText("10/10 free hits left")).toBeVisible();
   await expect(page.getByPlaceholder("Ask the council...")).toHaveAttribute("maxlength", "2000");
 
   await page.getByRole("button", { name: "auditable", exact: true }).click();
-  await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-ink/);
+  await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
 
   await page.getByRole("button", { name: "Open tools" }).click();
   await expect(page.getByRole("switch", { name: "Internet access" })).toBeDisabled();
@@ -47,6 +47,64 @@ test("Compare diagnostic startup is clearly labeled and keeps Internet tools ava
   await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
 });
 
+test("first visit follows the system theme and reacts until the user chooses", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(27, 27, 27)");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(247, 246, 242)");
+});
+
+test("guest can toggle and persist dark mode from the global menu", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+
+  const trigger = page.getByRole("button", { name: "Open appearance menu" });
+  await trigger.click();
+  const themeToggle = page.getByRole("menuitemcheckbox", { name: "Dark mode" });
+  await expect(themeToggle).toHaveAttribute("aria-checked", "false");
+  await themeToggle.click();
+
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(themeToggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.evaluate(() => localStorage.getItem("ai-council:theme:v1"))).resolves.toBe("dark");
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+
+  await trigger.click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Appearance menu" })).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await page.getByRole("heading", { name: "Ask once. Watch models debate." }).click();
+  await expect(page.getByRole("menu", { name: "Appearance menu" })).toHaveCount(0);
+});
+
+test("signed-in account menu shows avatar fallback, theme, and logout", async ({ page }) => {
+  const logouts = [];
+  await mockSignedInApis(page, [], [], logouts);
+  await page.goto("/");
+
+  const trigger = page.getByRole("button", { name: "Open account menu for Demo User" });
+  await expect(trigger.getByText("DU")).toBeVisible();
+  await trigger.click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Dark mode" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+
+  await expect.poll(() => logouts).toEqual(["logout"]);
+  await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+});
+
 test("guest can create a regular free debate with the atomic first-send flow", async ({ page }) => {
   const startRequests = [];
   page.on("request", (request) => {
@@ -65,6 +123,78 @@ test("guest can create a regular free debate with the atomic first-send flow", a
   expect(startRequests).toHaveLength(1);
   expect(startRequests[0]).toMatchObject({ mode: "regular", question: "Hi", tools: { internet: false } });
   await expect(page.getByText("0/10 free hits left")).toBeVisible();
+});
+
+test("a sent message appears before the create request finishes", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  await page.unroute("**/api/conversations/start");
+  let releaseRequest;
+  const requestGate = new Promise((resolve) => {
+    releaseRequest = resolve;
+  });
+  await page.route("**/api/conversations/start", async (route) => {
+    const payload = route.request().postDataJSON();
+    await requestGate;
+    await route.fulfill({
+      status: 201,
+      json: {
+        discussion: { id: "optimistic-discussion" },
+        conversation: snapshot({
+          id: "optimistic-conversation",
+          mode: payload.mode,
+          question: payload.question,
+          status: "running",
+        }),
+        quota: null,
+      },
+    });
+  });
+  await page.route("**/api/conversations/optimistic-conversation", (route) => route.fulfill({
+    json: snapshot({
+      id: "optimistic-conversation",
+      mode: "regular",
+      question: "Show this message immediately",
+      status: "running",
+    }),
+  }));
+  await page.goto("/");
+
+  const composer = page.getByPlaceholder("Ask the council...");
+  await composer.fill("Show this message immediately");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect(page.locator("article").filter({ hasText: "Show this message immediately" })).toBeVisible();
+  await expect(page.getByText("Sending message...")).toBeVisible();
+  await expect(composer).toHaveValue("");
+
+  releaseRequest();
+  await expect(page.getByText("Agents are preparing responses...")).toBeVisible();
+});
+
+test("a failed send removes the optimistic message and restores the composer", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  await page.unroute("**/api/conversations/start");
+  let failRequest;
+  const requestGate = new Promise((resolve) => {
+    failRequest = resolve;
+  });
+  await page.route("**/api/conversations/start", async (route) => {
+    await requestGate;
+    await route.fulfill({ status: 500, json: { error: "Unable to start discussion." } });
+  });
+  await page.goto("/");
+
+  const composer = page.getByPlaceholder("Ask the council...");
+  await composer.fill("Restore this failed message");
+  await page.getByRole("button", { name: "Send" }).click();
+  const userBubble = page.locator("article").filter({ hasText: "Restore this failed message" });
+  await expect(userBubble).toBeVisible();
+
+  failRequest();
+  await expect(userBubble).toHaveCount(0);
+  await expect(composer).toHaveValue("Restore this failed message");
+  await expect(composer).toBeFocused();
+  await expect(page.getByText("Unable to start discussion.")).toBeVisible();
 });
 
 test("a guest follow-up stays in memory and refresh clears it", async ({ page }) => {
@@ -88,7 +218,10 @@ test("a guest follow-up stays in memory and refresh clears it", async ({ page })
   await expect(page.getByText("AI Council · Regular")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("What is the strongest MVP direction?")).toHaveCount(0);
   await expect(page.getByText("Final summary", { exact: true })).toHaveCount(0);
-  await expect(page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).resolves.toEqual({ local: 0, session: 0 });
+  await expect(page.evaluate(() => ({
+    hasLegacyChatState: ["ai-council:conversation-ids:v1", "ai-council:thread-collapse:v1"].some((key) => localStorage.getItem(key)),
+    session: sessionStorage.length,
+  }))).resolves.toEqual({ hasLegacyChatState: false, session: 0 });
 });
 
 test("Stop freezes a running exchange before the server responds", async ({ page }) => {
@@ -301,16 +434,18 @@ test("restored early completion shows refrain turns and final summary", async ({
 test("signed-in users get mode-filtered history and client-only New Chat", async ({ page }) => {
   const starts = [];
   await mockSignedInApis(page, starts);
-  await page.goto("/");
+  await page.goto("/regular/regular-1");
 
   await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Regular saved chat/ })).toBeVisible();
-  await expect(page.getByText("AI Council · Regular")).toBeVisible();
+  await expect(page.getByText("Saved regular question")).toBeVisible();
 
   await page.getByRole("button", { name: /^Regular saved chat/ }).click();
   await expect(page.getByText("Saved regular question")).toBeVisible();
+  await expect(page).toHaveURL(/\/regular\/regular-1$/);
 
   await page.getByRole("button", { name: "auditable", exact: true }).click();
+  await expect(page).toHaveURL(/\/auditable$/);
   await expect(page.getByRole("button", { name: /^Auditable saved chat/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Regular saved chat/ })).toHaveCount(0);
 
@@ -321,6 +456,7 @@ test("signed-in users get mode-filtered history and client-only New Chat", async
 
   await expect.poll(() => starts.length).toBe(1);
   expect(starts[0]).toMatchObject({ mode: "auditable", question: "Create a new saved audit chat" });
+  await expect(page).toHaveURL(/\/auditable\/conversation-new$/);
 });
 
 test("signed-in Internet access is mode-specific and resets after reload", async ({ page }) => {
@@ -333,7 +469,7 @@ test("signed-in Internet access is mode-specific and resets after reload", async
   await expect(internetToggle).toHaveAttribute("aria-checked", "true");
   await internetToggle.click();
   await expect(internetToggle).toHaveAttribute("aria-checked", "false");
-  await page.getByRole("button", { name: "Close tools" }).click();
+  await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "auditable", exact: true }).click();
   await page.getByRole("button", { name: "Open tools" }).click();
@@ -357,10 +493,11 @@ test("signed-in mobile history opens as a drawer and deletes with confirmation",
 
   await page.getByRole("button", { name: "Open chat history" }).click();
   await expect(page.getByRole("dialog", { name: "Chat history" })).toBeVisible();
-  await page.getByRole("button", { name: "Delete Regular saved chat" }).click();
+  await page.getByRole("button", { name: "Chat actions for Regular saved chat" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   const confirmation = page.getByRole("alertdialog", { name: "Delete chat?" });
   await expect(confirmation).toBeVisible();
-  await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Yes", exact: true }).click();
 
   await expect.poll(() => deletes).toEqual(["regular-1"]);
   await expect(page.getByRole("button", { name: /^Regular saved chat/ })).toHaveCount(0);
@@ -375,14 +512,18 @@ async function stubLoginPopup(page) {
   });
 }
 
-async function mockSignedInApis(page, starts, deletes = []) {
-  const user = { id: "user-1", email: "user@example.com", displayName: "Demo User" };
+async function mockSignedInApis(page, starts, deletes = [], logouts = []) {
+  const user = { id: "user-1", email: "user@example.com", displayName: "Demo User", avatarUrl: null };
   const histories = {
     regular: [{ id: "regular-1", mode: "regular", title: "Regular saved chat", updatedAt: "2026-07-10T10:00:00.000Z", exchangeCount: 1, latestStatus: "completed" }],
     auditable: [{ id: "auditable-1", mode: "auditable", title: "Auditable saved chat", updatedAt: "2026-07-10T11:00:00.000Z", exchangeCount: 1, latestStatus: "completed" }],
   };
 
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
+  await page.route("**/api/auth/logout", (route) => {
+    logouts.push("logout");
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.route("**/api/access", (route) => route.fulfill({
     json: { authenticated: true, allowedModes: ["regular", "auditable"], tools: { internet: true }, quota: null },
   }));

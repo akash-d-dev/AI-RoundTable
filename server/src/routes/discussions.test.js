@@ -302,6 +302,50 @@ describe("discussion routes", () => {
     expect(conversationSnapshot.json().conversation.memory).toContain("Exchange 1");
     await app.close();
   });
+
+  it("renames conversations only for their owner and validates titles", async () => {
+    const store = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/conversations",
+      payload: { mode: "regular", context: "" },
+    });
+    const id = created.json().conversation.id;
+
+    const renamed = await app.inject({
+      method: "PATCH",
+      url: `/api/conversations/${id}`,
+      payload: { title: "  Product roadmap  " },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().conversation.title).toBe("Product roadmap");
+
+    const invalid = await app.inject({
+      method: "PATCH",
+      url: `/api/conversations/${id}`,
+      payload: { title: " " },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const missing = await app.inject({
+      method: "PATCH",
+      url: "/api/conversations/missing",
+      payload: { title: "Nope" },
+    });
+    expect(missing.statusCode).toBe(404);
+    const otherApp = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway, userId: "other-user" });
+    const forbidden = await otherApp.inject({
+      method: "PATCH",
+      url: `/api/conversations/${id}`,
+      payload: { title: "Not mine" },
+    });
+    expect(forbidden.statusCode).toBe(404);
+    await otherApp.close();
+    await app.close();
+  });
 });
 
 async function waitFor(fn, attempts = 40) {
@@ -330,7 +374,7 @@ function createGuestAccessService(store, limit = 10) {
   });
 }
 
-function buildAuthenticatedTestApp({ store, orchestrator, meshGateway }) {
+function buildAuthenticatedTestApp({ store, orchestrator, meshGateway, userId = "test-user" }) {
   const guestStore = new MemoryStore();
   return buildApp({
     store: guestStore,
@@ -338,7 +382,7 @@ function buildAuthenticatedTestApp({ store, orchestrator, meshGateway }) {
     persistentStore: store,
     persistentOrchestrator: orchestrator,
     authService: {
-      resolveRequestAuth: async () => ({ id: "test-user" }),
+      resolveRequestAuth: async () => ({ id: userId }),
     },
   });
 }

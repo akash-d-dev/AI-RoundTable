@@ -4,6 +4,7 @@ import {
   createExchangeSchema,
   CURATED_MODELS,
   listConversationsQuerySchema,
+  renameConversationSchema,
   startConversationSchema,
 } from "../../../shared/contracts.js";
 import { config } from "../config.js";
@@ -201,6 +202,22 @@ export async function discussionRoutes(app, {
       return { error: "Conversation not found" };
     }
     return snapshot;
+  });
+
+  app.patch("/conversations/:id", async (request, reply) => {
+    if (!request.auth) return loginRequired(reply);
+    if (!persistentStore) {
+      reply.code(503);
+      return { error: "Saved chats are unavailable" };
+    }
+    const payload = renameConversationSchema.parse(request.body);
+    const conversation = await persistentStore.getConversationForUser(request.params.id, request.auth.id);
+    if (!conversation) {
+      reply.code(404);
+      return { error: "Conversation not found" };
+    }
+    const updated = await persistentStore.updateConversation(request.params.id, { title: payload.title });
+    return { conversation: updated };
   });
 
   app.post("/conversations/:id/exchanges", async (request, reply) => {

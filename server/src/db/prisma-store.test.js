@@ -7,10 +7,11 @@ import {
 } from "./conversation-history.js";
 import { PrismaStore } from "./prisma-store.js";
 
-function conversationRow({ id, updatedAt, mode = "regular", question, count = 1 }) {
+function conversationRow({ id, updatedAt, mode = "regular", question, title = null, count = 1 }) {
   return {
     id,
     mode,
+    title,
     updatedAt: new Date(updatedAt),
     _count: { discussions: count },
     discussions: [{ question }],
@@ -126,6 +127,7 @@ describe("PrismaStore conversation history", () => {
         id: "chat-c",
         updatedAt: "2026-06-03T00:00:00.000Z",
         question: "  First   chat question ",
+        title: "Renamed chat",
         count: 3,
       }),
       conversationRow({
@@ -164,12 +166,13 @@ describe("PrismaStore conversation history", () => {
       },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: 3,
+      select: expect.objectContaining({ title: true }),
     }));
     expect(page.items).toEqual([
       {
         id: "chat-c",
         mode: "regular",
-        title: "First chat question",
+        title: "Renamed chat",
         updatedAt: "2026-06-03T00:00:00.000Z",
         exchangeCount: 3,
         latestStatus: "cancelled",
@@ -253,5 +256,42 @@ describe("PrismaStore conversation history", () => {
     expect(prisma.conversation.deleteMany).toHaveBeenNthCalledWith(1, {
       where: { id: "chat-1", userId: "other-user" },
     });
+  });
+
+  it("keeps a custom title while legacy conversations use their first question", async () => {
+    const updatedAt = new Date("2026-06-01T00:00:00.000Z");
+    const prisma = {
+      conversation: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "chat-1",
+          userId: "user-1",
+          mode: "regular",
+          title: null,
+          baseContext: "",
+          memory: "",
+          createdAt: updatedAt,
+          updatedAt,
+          expiresAt: null,
+        }),
+        update: vi.fn().mockResolvedValue({
+          id: "chat-1",
+          userId: "user-1",
+          mode: "regular",
+          title: "My renamed chat",
+          baseContext: "",
+          memory: "",
+          createdAt: updatedAt,
+          updatedAt,
+          expiresAt: null,
+        }),
+      },
+    };
+    const updated = await new PrismaStore(prisma).updateConversation("chat-1", { title: "My renamed chat" });
+
+    expect(prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: "chat-1" },
+      data: { title: "My renamed chat", baseContext: "", memory: "", expiresAt: null },
+    });
+    expect(updated.title).toBe("My renamed chat");
   });
 });

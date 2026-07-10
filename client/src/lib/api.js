@@ -86,6 +86,15 @@ export async function deleteConversation(id) {
   return readJson(response);
 }
 
+export async function renameConversation(id, title) {
+  const response = await fetch(`/api/conversations/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  return readJson(response);
+}
+
 export async function getConversation(id) {
   const response = await fetch(`/api/conversations/${id}`);
   return readJson(response);

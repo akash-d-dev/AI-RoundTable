@@ -6,6 +6,8 @@ import {
   createChatState,
   mergeHistoryPage,
   resetWorkspace,
+  failOptimisticExchange,
+  startOptimisticExchange,
   stopDiscussion,
 } from "./chat-state.js";
 
@@ -59,6 +61,20 @@ describe("chat state", () => {
     });
   });
 
+  it("keeps a local Internet preference when a conversation snapshot refreshes", () => {
+    const state = chatReducer(createChatState(), {
+      type: "workspace/snapshot",
+      mode: "regular",
+      snapshot: {
+        conversation: { id: "conversation-1" },
+        exchanges: [{ discussion: { tools: { internet: true } } }],
+      },
+      toolAccess: { internet: false },
+    });
+
+    expect(state.workspaces.regular.toolAccess).toEqual({ internet: false });
+  });
+
   it("deduplicates appended history pages", () => {
     const history = {
       ...createChatState().histories.regular,
@@ -79,6 +95,52 @@ describe("chat state", () => {
 
     expect(state.workspaces.regular.input).toBe("regular draft");
     expect(state.workspaces.auditable.input).toBe("");
+  });
+
+  it("shows a new exchange optimistically before the API responds", () => {
+    const workspace = {
+      ...createChatState().workspaces.regular,
+      input: "Show now",
+    };
+    const next = startOptimisticExchange(workspace, {
+      id: "optimistic-1",
+      mode: "regular",
+      question: "Show now",
+      status: "submitting",
+    });
+
+    expect(next.input).toBe("");
+    expect(next.isSubmitting).toBe(true);
+    expect(next.conversation).toMatchObject({
+      conversation: { mode: "regular" },
+      exchanges: [{ discussion: { id: "optimistic-1", question: "Show now", status: "submitting" } }],
+    });
+  });
+
+  it("removes only the failed optimistic exchange and restores its input", () => {
+    const workspace = startOptimisticExchange({
+      ...createChatState().workspaces.regular,
+      conversationId: "conversation-1",
+      conversation: {
+        conversation: { id: "conversation-1", mode: "regular" },
+        exchanges: [{ discussion: { id: "completed-1", status: "completed" }, turns: [], brief: null }],
+      },
+    }, {
+      id: "optimistic-1",
+      mode: "regular",
+      question: "Retry me",
+      status: "submitting",
+    });
+    const next = failOptimisticExchange(workspace, "optimistic-1", {
+      error: "Request failed",
+      errorCode: "",
+      input: "Retry me",
+    });
+
+    expect(next.conversation.exchanges.map((exchange) => exchange.discussion.id)).toEqual(["completed-1"]);
+    expect(next.input).toBe("Retry me");
+    expect(next.isSubmitting).toBe(false);
+    expect(next.error).toBe("Request failed");
   });
 
   it("ignores a stale reset for a conversation that is no longer active", () => {

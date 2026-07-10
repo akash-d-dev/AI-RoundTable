@@ -24,6 +24,8 @@ export const PROMPT_LIMITS = {
   regularMaxTokens: 1_600,
 };
 
+export const CONVERSATION_TITLE_LIMIT = 100;
+
 export const toolAccessSchema = z
   .object({
     internet: z.boolean().default(false),
@@ -87,6 +89,10 @@ export const createDiscussionSchema = z.object({
 export const createConversationSchema = z.object({
   mode: discussionModeSchema,
   context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
+});
+
+export const renameConversationSchema = z.object({
+  title: z.string().trim().min(1).max(CONVERSATION_TITLE_LIMIT),
 });
 
 export const userContextSchema = z.object({

@@ -13,17 +13,25 @@ import {
   listConversations,
   logout,
   openDiscussionEvents,
+  renameConversation,
   saveUserContext,
   startConversation,
 } from "../../lib/api.js";
 import { isAuthMessage, isAuthSuccessMessage, popupFeatures, waitForAuthenticatedUser } from "./auth-popup.js";
 import { CHAT_MODES, chatReducer, createChatState } from "./chat-state.js";
+import { buildChatPath, parseChatRoute } from "./chat-route.js";
 import { areAllRoundsCollapsed, collectRoundKeys, normalizeCollapseState, toggleAllRoundsState, toggleRoundState } from "./collapse-state.js";
 import { Composer } from "./Composer.jsx";
+import {
+  getConversationInternetPreference,
+  removeConversationInternetPreference,
+  saveConversationInternetPreference,
+} from "./conversation-tool-preferences.js";
 import { ConversationSidebar } from "./ConversationSidebar.jsx";
-import { INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
+import { createToolAccessState, INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
 import { Thread } from "./Thread.jsx";
 import { TopSettingsBar } from "./TopSettingsBar.jsx";
+import { useTheme } from "../theme/useTheme.js";
 
 const LEGACY_CHAT_STORAGE_KEYS = ["ai-council:conversation-ids:v1", "ai-council:thread-collapse:v1"];
 const TERMINAL_EVENTS = new Set(["discussion_completed", "discussion_failed", "discussion_cancelled"]);
@@ -34,7 +42,13 @@ function createContextSaveState() {
 }
 
 export function ChatPage() {
-  const [chat, dispatch] = useReducer(chatReducer, undefined, createChatState);
+  const { theme, toggleTheme } = useTheme();
+  const initialRouteRef = useRef(parseChatRoute(window.location.pathname));
+  const pendingRouteConversationRef = useRef(initialRouteRef.current.conversationId);
+  const [chat, dispatch] = useReducer(chatReducer, undefined, () => ({
+    ...createChatState(),
+    mode: initialRouteRef.current.mode,
+  }));
   const [models, setModels] = useState([]);
   const [executionMode, setExecutionMode] = useState("standard");
   const [auth, setAuth] = useState({ user: null, status: "loading", error: "" });
@@ -149,7 +163,7 @@ export function ChatPage() {
     try {
       const snapshot = await getConversation(id);
       if (requestId !== refreshRequestRef.current[targetMode]) return;
-      dispatch({ type: "workspace/snapshot", mode: targetMode, snapshot, expectedId: id });
+      applyConversationSnapshot(targetMode, snapshot, id);
     } catch (err) {
       if (requestId !== refreshRequestRef.current[targetMode]) return;
       if (err.status === 404) {
@@ -164,6 +178,18 @@ export function ChatPage() {
       dispatch({ type: "workspace/patch", mode: targetMode, patch: { error: err.message, errorCode: err.code ?? "" } });
     }
   }, [auth.user, enterGuestMode]);
+
+  function applyConversationSnapshot(targetMode, snapshot, expectedId) {
+    const id = snapshot?.conversation?.id;
+    const internetPreference = getConversationInternetPreference(id);
+    dispatch({
+      type: "workspace/snapshot",
+      mode: targetMode,
+      snapshot,
+      expectedId,
+      toolAccess: internetPreference === null ? undefined : { [INTERNET_ACCESS]: internetPreference },
+    });
+  }
 
   useEffect(() => {
     let isCurrent = true;
@@ -224,6 +250,36 @@ export function ChatPage() {
 
   useEffect(() => () => loginCleanupRef.current?.(), []);
   useEffect(() => () => cancelContextSaves({ resetState: false }), [cancelContextSaves]);
+
+  useEffect(() => {
+    if (auth.status !== "authenticated" || !pendingRouteConversationRef.current) return;
+    const id = pendingRouteConversationRef.current;
+    pendingRouteConversationRef.current = null;
+    selectConversation(id, { force: true });
+  }, [auth.status]);
+
+  useEffect(() => {
+    if (pendingRouteConversationRef.current) return;
+    const nextPath = buildChatPath(mode, conversationId);
+    if (window.location.pathname !== nextPath) window.history.pushState(null, "", nextPath);
+  }, [conversationId, mode]);
+
+  useEffect(() => {
+    function handlePopState() {
+      const route = parseChatRoute(window.location.pathname);
+      pendingRouteConversationRef.current = null;
+      dispatch({ type: "mode/set", mode: route.mode });
+      if (route.conversationId) {
+        selectConversation(route.conversationId, { mode: route.mode, force: true });
+      } else {
+        resetChat(route.mode);
+      }
+      if (auth.user && !chat.histories[route.mode].hasLoaded) loadHistoryPage(route.mode);
+    }
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [auth.user, chat.histories, loadHistoryPage]);
 
   useEffect(() => {
     if (!activeDiscussion || !conversationId) return undefined;
@@ -388,11 +444,13 @@ export function ChatPage() {
       startLogin({ type: "internet", mode });
       return;
     }
+    const nextToolAccess = toggleToolAccess(toolAccess, INTERNET_ACCESS);
     patchWorkspace(mode, {
-      toolAccess: toggleToolAccess(toolAccess, INTERNET_ACCESS),
+      toolAccess: nextToolAccess,
       error: "",
       errorCode: "",
     });
+    if (conversationId) saveConversationInternetPreference(conversationId, nextToolAccess.internet);
   }
 
   function scheduleContextSave(targetMode, nextContext) {
@@ -445,7 +503,6 @@ export function ChatPage() {
 
     const targetMode = mode;
     const requestId = ++submitRequestRef.current[targetMode];
-    patchWorkspace(targetMode, { error: "", errorCode: "", input: "", isSubmitting: true });
     const payload = {
       question,
       context,
@@ -453,6 +510,26 @@ export function ChatPage() {
       rounds,
       tools: { internet: Boolean(internetAllowed && toolAccess.internet) },
     };
+    const optimisticDiscussionId = `optimistic:${targetMode}:${requestId}:${Date.now()}`;
+    dispatch({
+      type: "workspace/optimistic-start",
+      mode: targetMode,
+      discussion: {
+        id: optimisticDiscussionId,
+        question,
+        context,
+        mode: targetMode,
+        models: selectedModels,
+        rounds,
+        tools: payload.tools,
+        status: "submitting",
+        completionReason: null,
+        endedAtRound: null,
+        error: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    });
 
     try {
       const result = conversationId
@@ -461,21 +538,35 @@ export function ChatPage() {
       if (result.quota) setAccess((current) => ({ ...current, quota: result.quota }));
       if (auth.user) loadHistoryPage(targetMode);
       if (requestId !== submitRequestRef.current[targetMode]) return;
-      dispatch({ type: "workspace/snapshot", mode: targetMode, snapshot: result.conversation });
+      const savedConversationId = result.conversation?.conversation?.id;
+      if (!conversationId && savedConversationId) {
+        saveConversationInternetPreference(savedConversationId, toolAccess.internet);
+      }
+      applyConversationSnapshot(targetMode, result.conversation);
     } catch (err) {
       if (requestId !== submitRequestRef.current[targetMode]) return;
       if (err.status === 401 && auth.user) {
         await enterGuestMode("Your session expired. Log in to continue.");
+        dispatch({
+          type: "workspace/optimistic-fail",
+          mode: targetMode,
+          discussionId: optimisticDiscussionId,
+          failure: { error: "Your session expired. Log in to continue.", errorCode: err.code ?? "", input: question },
+        });
         return;
       }
       if (err.code === "GUEST_MESH_QUOTA_EXCEEDED") {
         setAccess((current) => ({ ...current, quota: quotaFromError(err, current.quota) }));
       }
-      patchWorkspace(targetMode, {
-        error: runErrorMessage(err),
-        errorCode: err.code ?? "",
-        input: question,
-        isSubmitting: false,
+      dispatch({
+        type: "workspace/optimistic-fail",
+        mode: targetMode,
+        discussionId: optimisticDiscussionId,
+        failure: {
+          error: runErrorMessage(err),
+          errorCode: err.code ?? "",
+          input: question,
+        },
       });
     }
   }
@@ -498,19 +589,25 @@ export function ChatPage() {
   }
 
   function newChat() {
-    selectionRequestRef.current[mode] += 1;
-    submitRequestRef.current[mode] += 1;
-    refreshRequestRef.current[mode] += 1;
-    dispatch({ type: "workspace/reset", mode });
+    resetChat(mode);
     dispatch({ type: "drawer/set", open: false });
   }
 
-  async function selectConversation(id) {
-    if (id === conversationId) {
+  function resetChat(targetMode) {
+    selectionRequestRef.current[targetMode] += 1;
+    submitRequestRef.current[targetMode] += 1;
+    refreshRequestRef.current[targetMode] += 1;
+    dispatch({ type: "workspace/reset", mode: targetMode });
+    dispatch({ type: "workspace/patch", mode: targetMode, patch: { toolAccess: createToolAccessState() } });
+  }
+
+  async function selectConversation(id, { mode: requestedMode = mode, force = false } = {}) {
+    const currentConversationId = chat.workspaces[requestedMode].conversationId;
+    if (!force && id === currentConversationId) {
       dispatch({ type: "drawer/set", open: false });
       return;
     }
-    const targetMode = mode;
+    const targetMode = requestedMode;
     const requestId = ++selectionRequestRef.current[targetMode];
     patchWorkspace(targetMode, {
       conversation: null,
@@ -524,7 +621,7 @@ export function ChatPage() {
     try {
       const snapshot = await getConversation(id);
       if (requestId !== selectionRequestRef.current[targetMode]) return;
-      dispatch({ type: "workspace/snapshot", mode: targetMode, snapshot, expectedId: id });
+      applyConversationSnapshot(targetMode, snapshot, id);
     } catch (err) {
       if (requestId !== selectionRequestRef.current[targetMode]) return;
       if (err.status === 404) {
@@ -543,9 +640,24 @@ export function ChatPage() {
   async function removeConversation(id) {
     try {
       await deleteConversation(id);
+      removeConversationInternetPreference(id);
       refreshRequestRef.current[mode] += 1;
       dispatch({ type: "history/remove", mode, id });
       if (conversationId === id) dispatch({ type: "workspace/reset", mode });
+      await loadHistoryPage(mode);
+    } catch (err) {
+      if (err.status === 401) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      dispatch({ type: "history/error", mode, error: err.message });
+      throw err;
+    }
+  }
+
+  async function renameSelectedConversation(id, title) {
+    try {
+      await renameConversation(id, title);
       await loadHistoryPage(mode);
     } catch (err) {
       if (err.status === 401) {
@@ -565,7 +677,7 @@ export function ChatPage() {
   const showLoginAction = isGuest && (quotaBlocked || ["LOGIN_REQUIRED", "GUEST_MESH_QUOTA_EXCEEDED"].includes(errorCode));
 
   return (
-    <main className="flex min-h-screen flex-col bg-[radial-gradient(circle_at_top_left,#e0e7ff,transparent_26rem),#f8fafc] text-sm">
+    <main className="flex min-h-screen flex-col bg-canvas text-sm text-primary">
       <TopSettingsBar
         mode={mode}
         onModeChange={changeMode}
@@ -589,6 +701,8 @@ export function ChatPage() {
         quota={isGuest ? access.quota : null}
         executionMode={executionMode}
         onOpenHistory={() => dispatch({ type: "drawer/set", open: true })}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       <div className="flex min-h-0 flex-1 items-stretch">
@@ -602,6 +716,7 @@ export function ChatPage() {
             onDelete={removeConversation}
             onLoadMore={() => loadHistoryPage(mode, { append: true, cursor: history.nextCursor })}
             onNewChat={newChat}
+            onRename={renameSelectedConversation}
             onSelect={selectConversation}
           />
         ) : null}

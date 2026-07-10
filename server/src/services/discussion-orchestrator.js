@@ -105,6 +105,7 @@ export class DiscussionOrchestrator {
     return this.store.createConversation({
       id: randomUUID(),
       mode,
+      title: null,
       userId,
       baseContext: context,
       memory: "",

@@ -11,17 +11,30 @@ export function ConversationSidebar({
   onDelete,
   onLoadMore,
   onNewChat,
+  onRename,
   onSelect,
 }) {
   const drawerRef = useRef(null);
   const drawerCloseRef = useRef(null);
   const deleteDialogRef = useRef(null);
   const deleteCancelRef = useRef(null);
+  const renameDialogRef = useRef(null);
+  const renameInputRef = useRef(null);
+  const renameCancelRef = useRef(null);
+  const [actionTarget, setActionTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const deleteTargetRef = useRef(deleteTarget);
+  const actionTargetRef = useRef(actionTarget);
+  const renameTargetRef = useRef(renameTarget);
   deleteTargetRef.current = deleteTarget;
+  actionTargetRef.current = actionTarget;
+  renameTargetRef.current = renameTarget;
 
   useEffect(() => {
     if (!isDrawerOpen) return undefined;
@@ -29,8 +42,12 @@ export function ConversationSidebar({
     drawerCloseRef.current?.focus();
 
     const handleKeyDown = (event) => {
-      if (deleteTargetRef.current) return;
+      if (deleteTargetRef.current || renameTargetRef.current) return;
       if (event.key === "Escape") {
+        if (actionTargetRef.current) {
+          setActionTarget(null);
+          return;
+        }
         onCloseDrawer();
         return;
       }
@@ -58,6 +75,25 @@ export function ConversationSidebar({
   }, [isDrawerOpen, onCloseDrawer]);
 
   useEffect(() => {
+    if (!actionTarget) return undefined;
+    const closeMenu = (event) => {
+      if (event.type === "keydown" && event.key === "Escape") {
+        setActionTarget(null);
+        return;
+      }
+      if (event.type === "pointerdown" && !event.target.closest("[data-chat-actions]")) {
+        setActionTarget(null);
+      }
+    };
+    window.addEventListener("keydown", closeMenu);
+    window.addEventListener("pointerdown", closeMenu);
+    return () => {
+      window.removeEventListener("keydown", closeMenu);
+      window.removeEventListener("pointerdown", closeMenu);
+    };
+  }, [actionTarget]);
+
+  useEffect(() => {
     if (!deleteTarget) return undefined;
     deleteCancelRef.current?.focus();
     const handleKeyDown = (event) => {
@@ -83,6 +119,35 @@ export function ConversationSidebar({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [deleteTarget]);
 
+  useEffect(() => {
+    if (!renameTarget) return undefined;
+    renameInputRef.current?.focus();
+    renameInputRef.current?.select();
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !isRenaming) {
+        setRenameTarget(null);
+        setRenameError("");
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = renameDialogRef.current?.querySelectorAll(
+        'button:not([disabled]), input:not([disabled])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isRenaming, renameTarget]);
+
   async function confirmDelete() {
     if (!deleteTarget) return;
     setIsDeleting(true);
@@ -97,21 +162,66 @@ export function ConversationSidebar({
     }
   }
 
+  async function saveRename(event) {
+    event.preventDefault();
+    const title = renameTitle.trim();
+    if (!title) {
+      setRenameError("Enter a chat name.");
+      return;
+    }
+    if (title.length > 100) {
+      setRenameError("Chat names can be at most 100 characters.");
+      return;
+    }
+    setIsRenaming(true);
+    setRenameError("");
+    try {
+      await onRename(renameTarget.id, title);
+      setRenameTarget(null);
+    } catch (error) {
+      setRenameError(error.message);
+    } finally {
+      setIsRenaming(false);
+    }
+  }
+
+  function openRename(target) {
+    setActionTarget(null);
+    setRenameTarget(target);
+    setRenameTitle(target.title);
+    setRenameError("");
+  }
+
+  function openDelete(target) {
+    setActionTarget(null);
+    setDeleteTarget(target);
+    setDeleteError("");
+  }
+
   const content = (
     <SidebarContent
       activeConversationId={activeConversationId}
       history={history}
       mode={mode}
-      onDeleteRequest={setDeleteTarget}
+      actionTarget={actionTarget}
+      onActionMenuChange={setActionTarget}
+      onDeleteRequest={openDelete}
       onLoadMore={onLoadMore}
-      onNewChat={onNewChat}
-      onSelect={onSelect}
+      onNewChat={() => {
+        setActionTarget(null);
+        onNewChat();
+      }}
+      onRenameRequest={openRename}
+      onSelect={(id) => {
+        setActionTarget(null);
+        onSelect(id);
+      }}
     />
   );
 
   return (
     <>
-      <aside className="sticky top-[72px] hidden h-[calc(100vh-72px)] w-[264px] shrink-0 flex-col border-r border-slate-200 bg-white/80 lg:flex">
+      <aside className="sticky top-[72px] hidden h-[calc(100vh-72px)] w-[264px] shrink-0 flex-col border-r border-line bg-surface/80 lg:flex">
         {content}
       </aside>
 
@@ -120,24 +230,30 @@ export function ConversationSidebar({
           <button
             type="button"
             aria-label="Close chat history"
-            className="absolute inset-0 bg-slate-950/30"
-            onClick={onCloseDrawer}
+            className="absolute inset-0 bg-black/45"
+            onClick={() => {
+              setActionTarget(null);
+              onCloseDrawer();
+            }}
           />
           <aside
             ref={drawerRef}
             role="dialog"
             aria-modal="true"
             aria-label="Chat history"
-            className="relative flex h-full w-[min(320px,85vw)] flex-col border-r border-slate-200 bg-white shadow-2xl"
+            className="relative flex h-full w-[min(320px,85vw)] flex-col border-r border-line bg-surface shadow-menu"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <p className="font-bold text-ink">Chat history</p>
+            <div className="flex items-center justify-between border-b border-line px-4 py-3">
+              <p className="font-bold text-primary">Chat history</p>
               <button
                 ref={drawerCloseRef}
                 type="button"
-                onClick={onCloseDrawer}
+                onClick={() => {
+                  setActionTarget(null);
+                  onCloseDrawer();
+                }}
                 aria-label="Close chat history"
-                className="focus-ring grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+                className="focus-ring grid h-9 w-9 place-items-center rounded-lg text-tertiary hover:bg-subtle"
               >
                 <CloseIcon />
               </button>
@@ -149,7 +265,7 @@ export function ConversationSidebar({
 
       {deleteTarget ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isDeleting) {
               setDeleteTarget(null);
@@ -163,10 +279,10 @@ export function ConversationSidebar({
             aria-modal="true"
             aria-labelledby="delete-chat-title"
             aria-describedby="delete-chat-description"
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-xl"
+            className="w-full max-w-sm rounded-2xl border border-line bg-elevated p-5 shadow-menu"
           >
-            <h2 id="delete-chat-title" className="text-lg font-bold text-ink">Delete chat?</h2>
-            <p id="delete-chat-description" className="mt-2 text-sm leading-6 text-slate-600">
+            <h2 id="delete-chat-title" className="text-lg font-bold text-primary">Delete chat?</h2>
+            <p id="delete-chat-description" className="mt-2 text-sm leading-6 text-tertiary">
               This permanently removes “{deleteTarget.title}”.
             </p>
             {deleteError ? <p className="mt-2 text-sm font-semibold text-red-700">{deleteError}</p> : null}
@@ -179,9 +295,9 @@ export function ConversationSidebar({
                   setDeleteTarget(null);
                   setDeleteError("");
                 }}
-                className="focus-ring rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+                className="focus-ring rounded-xl px-4 py-2 text-sm font-semibold text-secondary hover:bg-subtle"
               >
-                Cancel
+                No
               </button>
               <button
                 type="button"
@@ -189,42 +305,100 @@ export function ConversationSidebar({
                 onClick={confirmDelete}
                 className="focus-ring rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
               >
-                {isDeleting ? "Deleting…" : "Delete"}
+                {isDeleting ? "Deleting…" : "Yes"}
               </button>
             </div>
           </section>
+        </div>
+      ) : null}
+
+      {renameTarget ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isRenaming) {
+              setRenameTarget(null);
+              setRenameError("");
+            }
+          }}
+        >
+          <form
+            ref={renameDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rename-chat-title"
+            onSubmit={saveRename}
+            className="w-full max-w-sm rounded-2xl border border-line bg-elevated p-5 shadow-menu"
+          >
+            <h2 id="rename-chat-title" className="text-lg font-bold text-primary">Rename chat</h2>
+            <label htmlFor="rename-chat-input" className="mt-4 block text-sm font-semibold text-secondary">Chat name</label>
+            <input
+              ref={renameInputRef}
+              id="rename-chat-input"
+              value={renameTitle}
+              maxLength={100}
+              disabled={isRenaming}
+              onChange={(event) => {
+                setRenameTitle(event.target.value);
+                setRenameError("");
+              }}
+              className="focus-ring mt-1 w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-primary disabled:bg-muted"
+            />
+            {renameError ? <p className="mt-2 text-sm font-semibold text-red-700">{renameError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                ref={renameCancelRef}
+                type="button"
+                disabled={isRenaming}
+                onClick={() => {
+                  setRenameTarget(null);
+                  setRenameError("");
+                }}
+                className="focus-ring rounded-xl px-4 py-2 text-sm font-semibold text-secondary hover:bg-subtle"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isRenaming}
+                className="focus-ring rounded-xl bg-strong px-4 py-2 text-sm font-bold text-on-strong disabled:opacity-60"
+              >
+                {isRenaming ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
         </div>
       ) : null}
     </>
   );
 }
 
-function SidebarContent({ activeConversationId, history, mode, onDeleteRequest, onLoadMore, onNewChat, onSelect }) {
+function SidebarContent({ activeConversationId, actionTarget, history, mode, onActionMenuChange, onDeleteRequest, onLoadMore, onNewChat, onRenameRequest, onSelect }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col p-3">
       <button
         type="button"
         onClick={onNewChat}
-        className="focus-ring flex w-full items-center justify-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-bold text-white shadow-sm"
+        className="focus-ring flex w-full items-center justify-center gap-2 rounded-xl bg-strong px-4 py-2.5 text-sm font-bold text-on-strong shadow-surface"
       >
         <PlusIcon />
         New chat
       </button>
 
       <div className="mt-4 flex items-center justify-between px-2">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{mode} chats</p>
-        {history.isLoading && history.hasLoaded ? <span className="text-[11px] text-slate-400">Updating…</span> : null}
+        <p className="text-[11px] font-bold uppercase tracking-wider text-quaternary">{mode} chats</p>
+        {history.isLoading && history.hasLoaded ? <span className="text-[11px] text-quaternary">Updating…</span> : null}
       </div>
 
       <nav aria-label={`${mode} conversation history`} className="mt-2 min-h-0 flex-1 overflow-y-auto">
         {history.isLoading && !history.hasLoaded ? (
           <div className="space-y-2 p-1" aria-label="Loading conversations">
-            {[0, 1, 2].map((key) => <div key={key} className="h-16 animate-pulse rounded-xl bg-slate-100" />)}
+            {[0, 1, 2].map((key) => <div key={key} className="h-16 animate-pulse rounded-xl bg-subtle" />)}
           </div>
         ) : null}
 
         {!history.isLoading && history.hasLoaded && !history.items.length ? (
-          <p className="px-3 py-8 text-center text-sm leading-6 text-slate-500">No {mode} chats yet.</p>
+          <p className="px-3 py-8 text-center text-sm leading-6 text-tertiary">No {mode} chats yet.</p>
         ) : null}
 
         <div className="space-y-1">
@@ -234,7 +408,7 @@ function SidebarContent({ activeConversationId, history, mode, onDeleteRequest, 
             return (
               <div
                 key={item.id}
-                className={`group flex items-start rounded-xl transition ${isActive ? "bg-indigo-50" : "hover:bg-slate-100"}`}
+                className={`group flex items-start rounded-xl transition ${isActive ? "bg-indigo-50 dark:bg-indigo-950/50" : "hover:bg-subtle"}`}
               >
                 <button
                   type="button"
@@ -242,26 +416,54 @@ function SidebarContent({ activeConversationId, history, mode, onDeleteRequest, 
                   onClick={() => onSelect(item.id)}
                   className="focus-ring min-w-0 flex-1 rounded-xl px-3 py-2.5 text-left"
                 >
-                  <span className={`block truncate text-sm font-semibold ${isActive ? "text-mesh" : "text-slate-700"}`}>
+                  <span className={`block truncate text-sm font-semibold ${isActive ? "text-mesh dark:text-indigo-300" : "text-secondary"}`}>
                     {item.title}
                   </span>
-                  <span className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <span className="mt-1 flex items-center gap-1.5 text-[11px] text-quaternary">
                     {isRunning ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" /> : null}
                     <span>{formatRelativeTime(item.updatedAt)}</span>
                     <span>·</span>
                     <span>{item.exchangeCount} {item.exchangeCount === 1 ? "message" : "messages"}</span>
                   </span>
                 </button>
-                <button
-                  type="button"
-                  disabled={isRunning}
-                  onClick={() => onDeleteRequest(item)}
-                  aria-label={`Delete ${item.title}`}
-                  title={isRunning ? "Cancel the running chat before deleting it" : "Delete chat"}
-                  className="focus-ring mr-1 mt-2 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 opacity-0 transition hover:bg-white hover:text-red-600 focus:opacity-100 disabled:cursor-not-allowed disabled:opacity-20 group-hover:opacity-100"
-                >
-                  <MoreIcon />
-                </button>
+                <div className="relative mr-1 mt-2 shrink-0" data-chat-actions>
+                  <button
+                    type="button"
+                    onClick={() => onActionMenuChange(actionTarget?.id === item.id ? null : item)}
+                    aria-expanded={actionTarget?.id === item.id}
+                    aria-haspopup="menu"
+                    aria-label={`Chat actions for ${item.title}`}
+                    className="focus-ring grid h-8 w-8 place-items-center rounded-lg text-quaternary opacity-0 transition hover:bg-elevated hover:text-secondary focus:opacity-100 group-hover:opacity-100"
+                  >
+                    <MoreIcon />
+                  </button>
+                  {actionTarget?.id === item.id ? (
+                    <div
+                      role="menu"
+                      aria-label={`Actions for ${item.title}`}
+                      className="absolute right-0 top-9 z-30 w-36 rounded-xl border border-line bg-elevated p-1 shadow-menu"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => onRenameRequest(item)}
+                        className="focus-ring flex w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-secondary hover:bg-subtle"
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isRunning}
+                        onClick={() => onDeleteRequest(item)}
+                        title={isRunning ? "Cancel the running chat before deleting it" : "Delete chat"}
+                        className="focus-ring flex w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-950/40"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             );
           })}
@@ -272,7 +474,7 @@ function SidebarContent({ activeConversationId, history, mode, onDeleteRequest, 
             type="button"
             disabled={history.isLoading}
             onClick={onLoadMore}
-            className="focus-ring mt-3 w-full rounded-xl px-3 py-2 text-sm font-semibold text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+            className="focus-ring mt-3 w-full rounded-xl px-3 py-2 text-sm font-semibold text-tertiary hover:bg-subtle disabled:opacity-50"
           >
             {history.isLoading ? "Loading…" : "Load more"}
           </button>

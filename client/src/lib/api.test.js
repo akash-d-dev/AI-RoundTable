@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getAccess, listConversations, startConversation } from "./api.js";
+import { ApiError, getAccess, listConversations, renameConversation, startConversation } from "./api.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -43,6 +43,19 @@ describe("frontend API client", () => {
       method: "POST",
       body: JSON.stringify(payload),
     }));
+  });
+
+  it("renames a saved conversation", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ conversation: { id: "chat-1", title: "Roadmap" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await renameConversation("chat-1", "Roadmap");
+
+    expect(fetch).toHaveBeenCalledWith("/api/conversations/chat-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Roadmap" }),
+    });
   });
 
   it("exposes ApiError as an Error subtype", () => {

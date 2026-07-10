@@ -42,6 +42,7 @@ function toConversation(row) {
   return {
     id: row.id,
     mode: row.mode,
+    title: row.title ?? null,
     baseContext: row.baseContext,
     memory: row.memory,
     createdAt: row.createdAt.toISOString(),
@@ -156,6 +157,7 @@ export class PrismaStore {
         id: conversation.id,
         userId: conversation.userId ?? null,
         mode: conversation.mode,
+        title: conversation.title ?? null,
         baseContext: conversation.baseContext,
         memory: conversation.memory ?? "",
         createdAt: new Date(conversation.createdAt),
@@ -208,6 +210,7 @@ export class PrismaStore {
       select: {
         id: true,
         mode: true,
+        title: true,
         updatedAt: true,
         _count: { select: { discussions: true } },
         discussions: {
@@ -243,7 +246,7 @@ export class PrismaStore {
     const items = pageRows.map((row) => ({
       id: row.id,
       mode: row.mode,
-      title: deriveConversationTitle(row.discussions[0]?.question),
+      title: row.title ?? deriveConversationTitle(row.discussions[0]?.question),
       updatedAt: row.updatedAt.toISOString(),
       exchangeCount: row._count.discussions,
       latestStatus: latestStatusByConversation.get(row.id) ?? null,
@@ -272,6 +275,7 @@ export class PrismaStore {
     const row = await this.prisma.conversation.update({
       where: { id },
       data: {
+        ...(Object.hasOwn(patch, "title") ? { title: patch.title } : {}),
         baseContext: patch.baseContext ?? current.baseContext,
         memory: patch.memory ?? current.memory,
         expiresAt: Object.hasOwn(patch, "expiresAt")

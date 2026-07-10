@@ -72,6 +72,49 @@ export function applyConversationSnapshot(workspace, snapshot) {
   };
 }
 
+export function startOptimisticExchange(workspace, discussion) {
+  const conversation = workspace.conversation ?? {
+    conversation: {
+      id: null,
+      mode: discussion.mode,
+      baseContext: discussion.context ?? "",
+      memory: "",
+    },
+    exchanges: [],
+  };
+  return {
+    ...workspace,
+    conversation: {
+      ...conversation,
+      exchanges: [
+        ...conversation.exchanges,
+        { discussion, turns: [], brief: null },
+      ],
+    },
+    error: "",
+    errorCode: "",
+    input: "",
+    isSubmitting: true,
+  };
+}
+
+export function failOptimisticExchange(workspace, discussionId, { error, errorCode, input }) {
+  const exchanges = workspace.conversation?.exchanges.filter(
+    (exchange) => exchange.discussion.id !== discussionId,
+  ) ?? [];
+  const conversation = exchanges.length || workspace.conversationId
+    ? { ...workspace.conversation, exchanges }
+    : null;
+  return {
+    ...workspace,
+    conversation,
+    error,
+    errorCode,
+    input,
+    isSubmitting: false,
+  };
+}
+
 export function stopDiscussion(workspace, discussionId) {
   const exchange = workspace.conversation?.exchanges?.find((row) => row.discussion.id === discussionId);
   if (!exchange) return workspace;
@@ -227,11 +270,35 @@ export function chatReducer(state, action) {
       if (action.expectedId && state.workspaces[action.mode].conversationId !== action.expectedId) {
         return state;
       }
+      {
+        const workspace = applyConversationSnapshot(state.workspaces[action.mode], action.snapshot);
+        const toolAccess = action.toolAccess ? { ...workspace.toolAccess, ...action.toolAccess } : workspace.toolAccess;
       return {
         ...state,
         workspaces: {
           ...state.workspaces,
-          [action.mode]: applyConversationSnapshot(state.workspaces[action.mode], action.snapshot),
+          [action.mode]: { ...workspace, toolAccess },
+        },
+      };
+      }
+    case "workspace/optimistic-start":
+      return {
+        ...state,
+        workspaces: {
+          ...state.workspaces,
+          [action.mode]: startOptimisticExchange(state.workspaces[action.mode], action.discussion),
+        },
+      };
+    case "workspace/optimistic-fail":
+      return {
+        ...state,
+        workspaces: {
+          ...state.workspaces,
+          [action.mode]: failOptimisticExchange(
+            state.workspaces[action.mode],
+            action.discussionId,
+            action.failure,
+          ),
         },
       };
     case "workspace/discussion-stop": {

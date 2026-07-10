@@ -105,7 +105,7 @@ export class MemoryStore {
     const items = pageRows.map(({ conversation, discussions }) => ({
       id: conversation.id,
       mode: conversation.mode,
-      title: deriveConversationTitle(discussions[0]?.question),
+      title: conversation.title ?? deriveConversationTitle(discussions[0]?.question),
       updatedAt: conversation.updatedAt,
       exchangeCount: discussions.length,
       latestStatus: discussions.at(-1)?.status ?? null,

@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { ToolPickerModal } from "./ToolPickerModal.jsx";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ToolPickerMenu } from "./ToolPickerModal.jsx";
 
 const MIN_COMPOSER_HEIGHT = 56;
 const MAX_COMPOSER_HEIGHT = 224;
@@ -23,6 +23,7 @@ export function Composer({
   onToggleInternet,
 }) {
   const textareaRef = useRef(null);
+  const wasLockedRef = useRef(isLocked);
   const toolsButtonRef = useRef(null);
   const [isToolPickerOpen, setIsToolPickerOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -39,6 +40,12 @@ export function Composer({
     setIsExpanded(nextHeight > MIN_COMPOSER_HEIGHT);
   }, [value]);
 
+  useEffect(() => {
+    const wasLocked = wasLockedRef.current;
+    wasLockedRef.current = isLocked;
+    if (wasLocked && !isLocked) textareaRef.current?.focus();
+  }, [isLocked]);
+
   function closeToolPicker() {
     setIsToolPickerOpen(false);
     requestAnimationFrame(() => toolsButtonRef.current?.focus());
@@ -46,13 +53,13 @@ export function Composer({
 
   return (
     <section className="sticky bottom-0 mt-auto shrink-0 px-4 py-4">
-      <form className="mx-auto max-w-7xl" onSubmit={onSubmit}>
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-slate-400">
-          <div className={canCancel ? "pl-24 pr-44" : "pl-24 pr-28"}>
+      <form className="relative mx-auto max-w-7xl" onSubmit={onSubmit}>
+        <div className="relative overflow-hidden rounded-2xl border border-line bg-elevated shadow-surface transition focus-within:border-line-strong">
+          <div className={canCancel ? "pl-24 pr-28" : "pl-24 pr-16"}>
             <textarea
               ref={textareaRef}
               rows={1}
-              className="composer-scrollbar block w-full resize-none border-0 bg-transparent px-5 py-[14px] text-base leading-7 text-slate-900 outline-none"
+              className="composer-scrollbar block w-full resize-none border-0 bg-transparent px-5 py-[14px] text-base leading-7 text-primary outline-none placeholder:text-quaternary"
               value={value}
               disabled={isLocked}
               onChange={(event) => onChange(event.target.value)}
@@ -70,10 +77,12 @@ export function Composer({
           <button
             ref={toolsButtonRef}
             type="button"
-            onClick={() => setIsToolPickerOpen(true)}
+            onClick={() => setIsToolPickerOpen((isOpen) => !isOpen)}
+            aria-expanded={isToolPickerOpen}
+            aria-haspopup="dialog"
             aria-label="Open tools"
             title="Tools"
-            className={`focus-ring absolute left-3 grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:text-slate-700 ${controlPosition}`}
+            className={`focus-ring absolute left-3 grid h-8 w-8 place-items-center rounded-lg border border-line bg-elevated text-tertiary transition hover:border-line-strong hover:text-secondary ${controlPosition}`}
           >
             <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-[1.8]">
               <path d="M10 4v12M4 10h12" />
@@ -87,8 +96,8 @@ export function Composer({
             title={areRoundsCollapsed ? "Expand all rounds" : "Collapse all rounds"}
             className={`focus-ring absolute left-[3.25rem] grid h-8 w-8 place-items-center rounded-lg border transition ${controlPosition} ${
               areRoundsCollapsed
-                ? "border-mesh bg-indigo-50 text-mesh"
-                : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
+                ? "border-mesh bg-indigo-50 text-mesh dark:bg-indigo-950/50 dark:text-indigo-300"
+                : "border-line bg-elevated text-tertiary hover:border-line-strong hover:text-secondary"
             }`}
           >
             <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-[1.8]">
@@ -104,44 +113,53 @@ export function Composer({
               <button
                 type="button"
                 onClick={onCancel}
-                className="focus-ring rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700 shadow-sm"
+                aria-label="Stop"
+                title="Stop"
+                className="focus-ring grid h-8 w-8 place-items-center rounded-lg border border-red-200 bg-elevated text-red-700 transition hover:border-red-300 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
               >
-                Stop
+                <svg viewBox="0 0 20 20" aria-hidden="true" className="h-3.5 w-3.5 fill-current">
+                  <rect x="5" y="5" width="10" height="10" rx="1.5" />
+                </svg>
               </button>
             ) : null}
             <button
               type="submit"
               disabled={isLocked || isSendDisabled || value.trim().length === 0}
-              className="focus-ring rounded-xl bg-ink px-5 py-2 text-sm font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:bg-slate-300"
+              aria-label="Send"
+              title="Send"
+              className="focus-ring grid h-8 w-8 place-items-center rounded-lg bg-strong text-on-strong shadow-surface transition hover:bg-strong-hover disabled:cursor-not-allowed disabled:bg-muted disabled:text-quaternary disabled:shadow-none"
             >
-              Send
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-[1.8]">
+                <path d="M10 15V5M6 9l4-4 4 4" />
+              </svg>
             </button>
           </div>
         </div>
+        <ToolPickerMenu
+          isOpen={isToolPickerOpen}
+          internetAllowed={internetAllowed}
+          internetEnabled={internetEnabled}
+          internetUnavailableReason={internetUnavailableReason}
+          onClose={closeToolPicker}
+          onRequestLogin={onRequestInternetLogin}
+          onToggleInternet={onToggleInternet}
+          triggerRef={toolsButtonRef}
+        />
       </form>
       {error ? (
-        <div className="mx-auto mt-3 flex max-w-7xl items-center gap-3 text-sm font-semibold text-red-700">
+        <div className="mx-auto mt-3 flex max-w-7xl items-center gap-3 text-sm font-semibold text-red-700 dark:text-red-400">
           <p>{error}</p>
           {errorAction ? (
             <button
               type="button"
               onClick={errorAction.onClick}
-              className="focus-ring shrink-0 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-50"
+              className="focus-ring shrink-0 rounded-lg border border-red-200 bg-elevated px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
             >
               {errorAction.label}
             </button>
           ) : null}
         </div>
       ) : null}
-      <ToolPickerModal
-        isOpen={isToolPickerOpen}
-        internetAllowed={internetAllowed}
-        internetEnabled={internetEnabled}
-        internetUnavailableReason={internetUnavailableReason}
-        onClose={closeToolPicker}
-        onRequestLogin={onRequestInternetLogin}
-        onToggleInternet={onToggleInternet}
-      />
     </section>
   );
 }

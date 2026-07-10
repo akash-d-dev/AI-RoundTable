@@ -3,10 +3,47 @@
 @tailwind utilities;
 
 :root {
-  color: #111827;
-  background: #f8fafc;
+  color-scheme: light;
+  --color-canvas: 247 246 242;
+  --color-surface: 252 251 248;
+  --color-elevated: 255 255 255;
+  --color-subtle: 241 239 234;
+  --color-muted: 234 231 224;
+  --color-border: 225 222 214;
+  --color-border-strong: 199 195 185;
+  --color-text-primary: 31 30 28;
+  --color-text-secondary: 71 69 64;
+  --color-text-muted: 113 109 101;
+  --color-text-subtle: 154 149 139;
+  --color-strong: 24 24 23;
+  --color-strong-hover: 43 42 39;
+  --color-on-strong: 255 255 255;
+  --shadow-surface: 0 1px 2px rgb(45 42 36 / 0.06);
+  --shadow-menu: 0 16px 40px rgb(45 42 36 / 0.14);
+  color: rgb(var(--color-text-primary));
+  background: rgb(var(--color-canvas));
   font-family: "Space Grotesk", "Avenir Next", "Trebuchet MS", sans-serif;
   font-size: 14px;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --color-canvas: 27 27 27;
+  --color-surface: 35 35 35;
+  --color-elevated: 43 43 43;
+  --color-subtle: 49 49 49;
+  --color-muted: 57 57 57;
+  --color-border: 58 58 58;
+  --color-border-strong: 78 78 78;
+  --color-text-primary: 232 230 224;
+  --color-text-secondary: 201 198 190;
+  --color-text-muted: 166 162 153;
+  --color-text-subtle: 124 121 114;
+  --color-strong: 232 230 224;
+  --color-strong-hover: 255 253 247;
+  --color-on-strong: 27 27 27;
+  --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.28);
+  --shadow-menu: 0 18px 48px rgb(0 0 0 / 0.42);
 }
 
 * {
@@ -17,6 +54,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background: rgb(var(--color-canvas));
 }
 
 button,
@@ -26,7 +64,7 @@ textarea {
 }
 
 .focus-ring {
-  @apply outline-none focus-visible:ring-2 focus-visible:ring-mesh focus-visible:ring-offset-2;
+  @apply outline-none focus-visible:ring-2 focus-visible:ring-mesh focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
 }
 
 .composer-scrollbar {

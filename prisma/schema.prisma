@@ -40,6 +40,7 @@ model Conversation {
   id          String     @id
   userId      String?    @map("user_id")
   mode        String
+  title       String?
   baseContext String     @default("") @map("base_context")
   memory      String     @default("")
   createdAt   DateTime   @default(now()) @map("created_at")

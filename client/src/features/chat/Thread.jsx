@@ -34,11 +34,11 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
     return (
       <section className="mx-auto flex w-full flex-1 flex-col justify-center px-4 py-5" aria-busy="true" aria-label="Loading chat">
         <div className="mx-auto w-full max-w-[1216px] space-y-4">
-          <div className="ml-auto h-16 w-[55%] animate-pulse rounded-2xl bg-slate-200/80" />
-          <div className="h-24 w-[70%] animate-pulse rounded-2xl bg-slate-100" />
-          <div className="h-20 w-[65%] animate-pulse rounded-2xl bg-slate-100" />
-          <div className="h-28 w-[75%] animate-pulse rounded-2xl bg-slate-100" />
-          <p className="pt-2 text-center text-sm font-semibold text-slate-400">Loading chat…</p>
+          <div className="ml-auto h-16 w-[55%] animate-pulse rounded-2xl bg-muted/80" />
+          <div className="h-24 w-[70%] animate-pulse rounded-2xl bg-subtle" />
+          <div className="h-20 w-[65%] animate-pulse rounded-2xl bg-subtle" />
+          <div className="h-28 w-[75%] animate-pulse rounded-2xl bg-subtle" />
+          <p className="pt-2 text-center text-sm font-semibold text-quaternary">Loading chat…</p>
         </div>
       </section>
     );
@@ -50,8 +50,8 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
       <section className="mx-auto flex w-full flex-1 items-center justify-center px-4">
         <div className="max-w-lg text-center">
           <p className="text-sm font-bold uppercase tracking-[0.24em] text-mesh">{copy.kicker}</p>
-          <h2 className="mt-4 text-3xl font-bold tracking-tight text-ink">{copy.title}</h2>
-          <p className="mt-3 text-base leading-7 text-slate-600">{copy.description}</p>
+          <h2 className="mt-4 text-3xl font-bold tracking-tight text-primary">{copy.title}</h2>
+          <p className="mt-3 text-base leading-7 text-tertiary">{copy.description}</p>
         </div>
       </section>
     );
@@ -79,6 +79,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
   const { brief, discussion, turns } = exchange;
   const visibleTurns = useMemo(() => mergeTurns(turns, liveTurns), [turns, liveTurns]);
   const rounds = useMemo(() => buildRoundGroups(visibleTurns, mode), [visibleTurns, mode]);
+  const isSubmitting = discussion.status === "submitting";
   const isRunning = ["queued", "running"].includes(discussion.status);
 
   return (
@@ -95,13 +96,21 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           </section>
         );
       })}
-      {isRunning ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-3 py-2 text-xs font-semibold text-slate-500">
-          Waiting for next model turn...
+      {isSubmitting || isRunning ? (
+        <div
+          className="flex items-center gap-2 rounded-2xl border border-dashed border-line-strong bg-surface/70 px-3 py-2 text-xs font-semibold text-tertiary"
+          role="status"
+        >
+          <span className="h-2 w-2 animate-pulse rounded-full bg-mesh" aria-hidden="true" />
+          {isSubmitting
+            ? "Sending message..."
+            : visibleTurns.length
+              ? "Waiting for next model turn..."
+              : "Agents are preparing responses..."}
         </div>
       ) : null}
       {liveBrief && mode === "auditable" ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-4 py-3 text-sm font-semibold text-slate-500">
+        <div className="rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-3 text-sm font-semibold text-tertiary">
           Building auditable summary...
         </div>
       ) : null}
@@ -112,7 +121,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
         />
       ) : null}
       {discussion.status === "cancelled" ? (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
+        <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs font-semibold text-tertiary">
           Generation stopped
         </div>
       ) : null}
