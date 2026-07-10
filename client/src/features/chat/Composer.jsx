@@ -10,18 +10,22 @@ export function Composer({
   onSubmit,
   onCancel,
   isLocked,
+  isSendDisabled,
   canCancel,
   error,
+  errorAction,
   areRoundsCollapsed,
   onToggleRounds,
+  internetAllowed,
   internetEnabled,
+  onRequestInternetLogin,
   onToggleInternet,
 }) {
   const textareaRef = useRef(null);
   const toolsButtonRef = useRef(null);
   const [isToolPickerOpen, setIsToolPickerOpen] = useState(false);
-  const isEmpty = value.trim().length === 0;
-  const controlPosition = isEmpty ? "top-1/2 -translate-y-1/2" : "bottom-3";
+  const [isExpanded, setIsExpanded] = useState(false);
+  const controlPosition = isExpanded ? "bottom-3" : "top-1/2 -translate-y-1/2";
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -30,7 +34,8 @@ export function Composer({
     textarea.style.height = "0px";
     const nextHeight = Math.min(Math.max(textarea.scrollHeight, MIN_COMPOSER_HEIGHT), MAX_COMPOSER_HEIGHT);
     textarea.style.height = `${nextHeight}px`;
-    textarea.style.overflowY = textarea.scrollHeight > MAX_COMPOSER_HEIGHT ? "auto" : "hidden";
+    textarea.style.overflowY = nextHeight >= MAX_COMPOSER_HEIGHT ? "auto" : "hidden";
+    setIsExpanded(nextHeight > MIN_COMPOSER_HEIGHT);
   }, [value]);
 
   function closeToolPicker() {
@@ -45,9 +50,8 @@ export function Composer({
           <div className={canCancel ? "pl-24 pr-44" : "pl-24 pr-28"}>
             <textarea
               ref={textareaRef}
-              className={`composer-scrollbar block w-full resize-none border-0 bg-transparent px-5 text-base leading-7 text-slate-900 outline-none ${
-                isEmpty ? "py-[14px]" : "py-3"
-              }`}
+              rows={1}
+              className="composer-scrollbar block w-full resize-none border-0 bg-transparent px-5 py-[14px] text-base leading-7 text-slate-900 outline-none"
               value={value}
               disabled={isLocked}
               onChange={(event) => onChange(event.target.value)}
@@ -106,7 +110,7 @@ export function Composer({
             ) : null}
             <button
               type="submit"
-              disabled={isLocked || value.trim().length === 0}
+              disabled={isLocked || isSendDisabled || value.trim().length === 0}
               className="focus-ring rounded-xl bg-ink px-5 py-2 text-sm font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               Send
@@ -114,11 +118,26 @@ export function Composer({
           </div>
         </div>
       </form>
-      {error ? <p className="mx-auto mt-3 max-w-7xl text-sm font-semibold text-red-700">{error}</p> : null}
+      {error ? (
+        <div className="mx-auto mt-3 flex max-w-7xl items-center gap-3 text-sm font-semibold text-red-700">
+          <p>{error}</p>
+          {errorAction ? (
+            <button
+              type="button"
+              onClick={errorAction.onClick}
+              className="focus-ring shrink-0 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-50"
+            >
+              {errorAction.label}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <ToolPickerModal
         isOpen={isToolPickerOpen}
+        internetAllowed={internetAllowed}
         internetEnabled={internetEnabled}
         onClose={closeToolPicker}
+        onRequestLogin={onRequestInternetLogin}
         onToggleInternet={onToggleInternet}
       />
     </section>

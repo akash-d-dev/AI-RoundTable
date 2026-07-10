@@ -17,6 +17,10 @@ export function TopSettingsBar({
   isAuthenticating,
   onLogin,
   onLogout,
+  accessStatus,
+  isAuditableAllowed,
+  quota,
+  onOpenHistory,
 }) {
   const meshCalls = estimateMeshCalls(selectedModels.length, rounds);
 
@@ -68,6 +72,12 @@ export function TopSettingsBar({
             Mesh hits: {meshCalls}
           </span>
 
+          {quota ? (
+            <span className="rounded-full bg-amber-50 px-3 py-[5px] text-xs font-bold text-amber-700">
+              {quota.remaining}/{quota.limit} free hits left
+            </span>
+          ) : null}
+
           <details className="relative">
             <summary className="cursor-pointer list-none rounded-full px-2.5 py-[5px] font-semibold text-slate-500 hover:bg-slate-100">+ context</summary>
             <div className="absolute right-0 top-full z-30 mt-2 w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
@@ -84,17 +94,36 @@ export function TopSettingsBar({
         </div>
 
         <div className="flex items-center justify-self-end gap-2">
+          {user ? (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              aria-label="Open chat history"
+              className="focus-ring grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm lg:hidden"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="h-5 w-5 fill-none stroke-current stroke-[1.8]">
+                <path d="M4 5h12M4 10h12M4 15h12" />
+              </svg>
+            </button>
+          ) : null}
           <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-[5px] text-[14.5px] shadow-sm">
             {["regular", "auditable"].map((value) => (
               <button
                 key={value}
                 type="button"
+                disabled={value === "auditable" && accessStatus === "loading"}
                 onClick={() => onModeChange(value)}
                 className={`focus-ring rounded-xl px-3.5 py-[7px] font-semibold capitalize transition ${
                   mode === value ? "bg-ink text-white" : "text-slate-600 hover:bg-slate-100"
-                }`}
+                } disabled:cursor-wait disabled:opacity-50`}
               >
                 {value}
+                {value === "auditable" && accessStatus !== "loading" && !isAuditableAllowed ? (
+                  <svg viewBox="0 0 20 20" aria-hidden="true" className="ml-1 inline h-3.5 w-3.5 fill-none stroke-current stroke-2">
+                    <rect x="5" y="9" width="10" height="8" rx="2" />
+                    <path d="M7 9V7a3 3 0 0 1 6 0v2" />
+                  </svg>
+                ) : null}
               </button>
             ))}
           </div>

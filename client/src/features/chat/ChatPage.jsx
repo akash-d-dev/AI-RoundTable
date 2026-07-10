@@ -1,140 +1,72 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_MODELS } from "../../../../shared/contracts.js";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { estimateMeshCalls } from "../../../../shared/contracts.js";
 import {
+  ApiError,
   cancelDiscussion,
-  createConversation,
   createExchange,
-  getActiveConversation,
+  deleteConversation,
+  getAccess,
   getConversation,
   getCurrentUser,
   getModels,
+  listConversations,
   logout,
   openDiscussionEvents,
+  startConversation,
 } from "../../lib/api.js";
 import { isAuthMessage, isAuthSuccessMessage, popupFeatures, waitForAuthenticatedUser } from "./auth-popup.js";
-import { createCollapseState, normalizeCollapseState, toggleCompactState, toggleRoundState } from "./collapse-state.js";
+import { chatReducer, createChatState } from "./chat-state.js";
+import { normalizeCollapseState, toggleCompactState, toggleRoundState } from "./collapse-state.js";
 import { Composer } from "./Composer.jsx";
-import { createToolAccessState, INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
+import { ConversationSidebar } from "./ConversationSidebar.jsx";
+import { INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
 import { Thread } from "./Thread.jsx";
 import { TopSettingsBar } from "./TopSettingsBar.jsx";
 
-const DEFAULT_CONTEXT =
-  "Models should discuss the user's request directly, challenge weak assumptions, preserve disagreement, and end with a concise summary.";
-const MODES = ["regular", "auditable"];
 const LEGACY_CHAT_STORAGE_KEYS = ["ai-council:conversation-ids:v1", "ai-council:thread-collapse:v1"];
+const TERMINAL_EVENTS = new Set(["discussion_completed", "discussion_failed", "discussion_cancelled"]);
 
 export function ChatPage() {
-  const [mode, setMode] = useState("auditable");
+  const [chat, dispatch] = useReducer(chatReducer, undefined, createChatState);
   const [models, setModels] = useState([]);
-  const [sessions, setSessions] = useState(createModeState);
-  const [collapseStates, setCollapseStates] = useState(createCollapseStates);
-  const [toolAccessByMode, setToolAccessByMode] = useState(createToolAccessByMode);
   const [auth, setAuth] = useState({ user: null, status: "loading", error: "" });
+  const [access, setAccess] = useState(createLoadingAccess);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const loginCleanupRef = useRef(null);
-  const restoreRequestRef = useRef(0);
+  const pendingLoginIntentRef = useRef(null);
+  const historyRequestRef = useRef({ regular: 0, auditable: 0 });
+  const selectionRequestRef = useRef({ regular: 0, auditable: 0 });
+  const submitRequestRef = useRef({ regular: 0, auditable: 0 });
+  const refreshRequestRef = useRef({ regular: 0, auditable: 0 });
+  const enterGuestRef = useRef(null);
 
-  const session = sessions[mode];
-  const collapseState = collapseStates[mode] ?? createCollapseState();
-  const toolAccess = toolAccessByMode[mode] ?? createToolAccessState();
-  const { context, conversation, conversationId, error, input, isSubmitting, rounds, selectedModels } = session;
+  const { mode } = chat;
+  const workspace = chat.workspaces[mode];
+  const history = chat.histories[mode];
+  const {
+    collapseState,
+    context,
+    conversation,
+    conversationId,
+    error,
+    errorCode,
+    input,
+    isLoading,
+    isSubmitting,
+    rounds,
+    selectedModels,
+    toolAccess,
+  } = workspace;
   const activeDiscussion = [...(conversation?.exchanges ?? [])]
     .reverse()
     .find((exchange) => ["queued", "running"].includes(exchange.discussion.status))?.discussion;
-  const isLocked = isSubmitting || Boolean(activeDiscussion);
+  const isLocked = isSubmitting || isLoading || Boolean(activeDiscussion);
   const canCancel = Boolean(activeDiscussion);
-
-  const refreshConversation = useCallback((targetMode = mode, id = conversationId) => {
-    if (!id) return Promise.resolve();
-    return getConversation(id)
-      .then((nextConversation) => {
-        updateModeSession(targetMode, (current) =>
-          current.conversationId === id
-            ? applyConversationSnapshot(current, nextConversation)
-            : current,
-        );
-      })
-      .catch((err) => {
-        if (err.message === "Conversation not found") {
-          updateModeSession(targetMode, (current) =>
-            current.conversationId === id ? { ...createSession(), error: "" } : current,
-          );
-          return;
-        }
-        updateModeSession(targetMode, (current) => ({ ...current, error: err.message }));
-      });
-  }, [conversationId, mode]);
-
-  useEffect(() => {
-    clearLegacyChatStorage();
-    getModels()
-      .then(({ models: rows }) => setModels(rows))
-      .catch((err) => updateModeSession("auditable", (current) => ({ ...current, error: err.message })));
-  }, []);
-
-  const restoreActiveConversation = useCallback(async (targetMode, { resetIfMissing = false } = {}) => {
-    const requestId = ++restoreRequestRef.current;
-    try {
-      const snapshot = await getActiveConversation(targetMode);
-      if (requestId !== restoreRequestRef.current) return;
-      if (!snapshot) {
-        if (resetIfMissing) {
-          updateModeSession(targetMode, () => createSession());
-        }
-        return;
-      }
-      updateModeSession(targetMode, (current) => applyConversationSnapshot({ ...current, conversationId: snapshot.conversation.id }, snapshot));
-    } catch (err) {
-      if (requestId === restoreRequestRef.current) {
-        updateModeSession(targetMode, (current) => ({ ...current, error: err.message }));
-      }
-    }
-  }, []);
-
-  const acceptAuthenticatedUser = useCallback(async (user) => {
-    // Guest conversations deliberately stay ephemeral and are never merged into an account.
-    restoreRequestRef.current += 1;
-    setSessions(createModeState());
-    setAuth({ user, status: "authenticated", error: "" });
-    await restoreActiveConversation(mode, { resetIfMissing: true });
-  }, [mode, restoreActiveConversation]);
-
-  useEffect(() => {
-    let isCurrent = true;
-    getCurrentUser()
-      .then(({ user }) => {
-        if (!isCurrent) return;
-        if (user) {
-          acceptAuthenticatedUser(user);
-        } else {
-          setAuth({ user: null, status: "anonymous", error: "" });
-        }
-      })
-      .catch(() => {
-        if (isCurrent) setAuth({ user: null, status: "anonymous", error: "" });
-      });
-    return () => {
-      isCurrent = false;
-    };
-    // This check is intentionally mount-only. Mode switches restore just that mode's saved thread.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => () => loginCleanupRef.current?.(), []);
-
-  useEffect(() => {
-    if (!activeDiscussion) return undefined;
-    refreshConversation(mode, conversationId);
-    const close = openDiscussionEvents(activeDiscussion.id, {
-      onEvent: () => refreshConversation(mode, conversationId),
-      onError: () => updateModeSession(mode, (current) => ({ ...current, error: "Live stream interrupted. Polling will keep refreshing." })),
-    });
-    const fallback = setInterval(() => refreshConversation(mode, conversationId), 5000);
-    return () => {
-      close();
-      clearInterval(fallback);
-    };
-  }, [activeDiscussion?.id, conversationId, mode, refreshConversation]);
+  const requiredHits = estimateMeshCalls(selectedModels.length, rounds);
+  const isGuest = access.status !== "loading" && !access.authenticated;
+  const isAuditableAllowed = access.allowedModes.includes("auditable");
+  const internetAllowed = Boolean(access.tools.internet);
+  const quotaBlocked = Boolean(isGuest && access.quota && requiredHits > access.quota.remaining);
 
   const selectedCountWarning = useMemo(() => {
     if (selectedModels.length < 2) return "Choose at least 2 models.";
@@ -142,27 +74,170 @@ export function ChatPage() {
     return "";
   }, [selectedModels.length]);
 
-  function toggleModel(id) {
-    if (isLocked) return;
-    updateModeSession(mode, (current) => {
-      if (current.selectedModels.includes(id)) {
-        return { ...current, selectedModels: current.selectedModels.filter((model) => model !== id) };
+  const loadHistoryPage = useCallback(async (targetMode, { append = false, cursor = null } = {}) => {
+    const requestId = ++historyRequestRef.current[targetMode];
+    dispatch({ type: "history/loading", mode: targetMode });
+    try {
+      const page = await listConversations({ mode: targetMode, cursor, limit: 20 });
+      if (requestId !== historyRequestRef.current[targetMode]) return;
+      dispatch({ type: "history/page", mode: targetMode, page, append });
+    } catch (err) {
+      if (requestId !== historyRequestRef.current[targetMode]) return;
+      if (err.status === 401 && enterGuestRef.current) {
+        await enterGuestRef.current("Your session expired. Log in to continue.");
+        return;
       }
-      if (current.selectedModels.length >= 5) return current;
-      return { ...current, selectedModels: [...current.selectedModels, id] };
-    });
-  }
-
-  function changeMode(nextMode) {
-    if (nextMode === mode) return;
-    setMode(nextMode);
-    if (auth.user) {
-      restoreActiveConversation(nextMode);
+      dispatch({ type: "history/error", mode: targetMode, error: err.message });
     }
+  }, []);
+
+  const enterGuestMode = useCallback(async (message = "") => {
+    historyRequestRef.current.regular += 1;
+    historyRequestRef.current.auditable += 1;
+    selectionRequestRef.current.regular += 1;
+    selectionRequestRef.current.auditable += 1;
+    submitRequestRef.current.regular += 1;
+    submitRequestRef.current.auditable += 1;
+    refreshRequestRef.current.regular += 1;
+    refreshRequestRef.current.auditable += 1;
+    dispatch({ type: "reset" });
+    setAuth({ user: null, status: "anonymous", error: message });
+    try {
+      setAccess(normalizeAccess(await getAccess()));
+    } catch (err) {
+      setAccess(createGuestAccess(err.message));
+    }
+  }, []);
+  enterGuestRef.current = enterGuestMode;
+
+  const refreshConversation = useCallback(async (targetMode, id) => {
+    if (!id) return;
+    const requestId = ++refreshRequestRef.current[targetMode];
+    try {
+      const snapshot = await getConversation(id);
+      if (requestId !== refreshRequestRef.current[targetMode]) return;
+      dispatch({ type: "workspace/snapshot", mode: targetMode, snapshot, expectedId: id });
+    } catch (err) {
+      if (requestId !== refreshRequestRef.current[targetMode]) return;
+      if (err.status === 404) {
+        dispatch({ type: "history/remove", mode: targetMode, id });
+        dispatch({ type: "workspace/reset", mode: targetMode, expectedId: id });
+        return;
+      }
+      if (err.status === 401 && auth.user) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      dispatch({ type: "workspace/patch", mode: targetMode, patch: { error: err.message, errorCode: err.code ?? "" } });
+    }
+  }, [auth.user, enterGuestMode]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    clearLegacyChatStorage();
+
+    async function bootstrap() {
+      const modelsRequest = getModels().then(
+        (value) => ({ status: "fulfilled", value }),
+        (reason) => ({ status: "rejected", reason }),
+      );
+      let identity = await fetchIdentityPair();
+      if (identity.isMismatched) identity = await fetchIdentityPair();
+      const modelsResult = await modelsRequest;
+      if (!isCurrent) return;
+
+      if (modelsResult.status === "fulfilled") {
+        setModels(modelsResult.value.models);
+      } else {
+        dispatch({ type: "workspace/patch", mode: "regular", patch: { error: modelsResult.reason.message } });
+      }
+
+      if (!identity.isMismatched && identity.access) {
+        const normalized = normalizeAccess(identity.access);
+        setAccess(normalized);
+        if (identity.user && normalized.authenticated) {
+          setAuth({ user: identity.user, status: "authenticated", error: "" });
+          await loadHistoryPage("regular");
+          return;
+        }
+        setAuth({ user: null, status: "anonymous", error: "" });
+        return;
+      }
+
+      setAuth({
+        user: null,
+        status: "anonymous",
+        error: identity.isMismatched ? "Authentication status could not be confirmed." : identity.error,
+      });
+      setAccess(createGuestAccess(identity.accessError));
+    }
+
+    bootstrap();
+    return () => {
+      isCurrent = false;
+    };
+  }, [loadHistoryPage]);
+
+  useEffect(() => () => loginCleanupRef.current?.(), []);
+
+  useEffect(() => {
+    if (!activeDiscussion || !conversationId) return undefined;
+    const targetMode = mode;
+    const id = conversationId;
+    refreshConversation(targetMode, id);
+    const close = openDiscussionEvents(activeDiscussion.id, {
+      onEvent: (event) => {
+        refreshConversation(targetMode, id);
+        if (auth.user && TERMINAL_EVENTS.has(event.type)) loadHistoryPage(targetMode);
+      },
+      onError: () => dispatch({
+        type: "workspace/patch",
+        mode: targetMode,
+        patch: { error: "Live stream interrupted. Polling will keep refreshing.", errorCode: "" },
+      }),
+    });
+    const fallback = setInterval(() => refreshConversation(targetMode, id), 5000);
+    return () => {
+      close();
+      clearInterval(fallback);
+    };
+  }, [activeDiscussion?.id, auth.user, conversationId, loadHistoryPage, mode, refreshConversation]);
+
+  async function acceptAuthenticatedUser(knownUser = null) {
+    const intent = pendingLoginIntentRef.current;
+    pendingLoginIntentRef.current = null;
+    const [{ user }, nextAccess] = await Promise.all([
+      knownUser ? Promise.resolve({ user: knownUser }) : getCurrentUser(),
+      getAccess(),
+    ]);
+    const authenticatedUser = knownUser ?? user;
+    if (!authenticatedUser || !nextAccess.authenticated) {
+      throw new Error("Google sign-in did not create a session. Please try again.");
+    }
+
+    historyRequestRef.current.regular += 1;
+    historyRequestRef.current.auditable += 1;
+    selectionRequestRef.current.regular += 1;
+    selectionRequestRef.current.auditable += 1;
+    submitRequestRef.current.regular += 1;
+    submitRequestRef.current.auditable += 1;
+    refreshRequestRef.current.regular += 1;
+    refreshRequestRef.current.auditable += 1;
+    dispatch({ type: "reset" });
+    setAccess(normalizeAccess(nextAccess));
+    setAuth({ user: authenticatedUser, status: "authenticated", error: "" });
+
+    const targetMode = intent?.type === "auditable" ? "auditable" : intent?.mode ?? "regular";
+    dispatch({ type: "mode/set", mode: targetMode });
+    if (intent?.type === "internet") {
+      dispatch({ type: "workspace/patch", mode: targetMode, patch: { toolAccess: { internet: true } } });
+    }
+    await loadHistoryPage(targetMode);
   }
 
-  function startLogin() {
+  function startLogin(intent = null) {
     loginCleanupRef.current?.();
+    pendingLoginIntentRef.current = intent;
     let popup = null;
     let closeWatcher = null;
     let isSettled = false;
@@ -181,6 +256,7 @@ export function ChatPage() {
         if (!user) throw new Error("Google sign-in did not create a session. Please try again.");
         await acceptAuthenticatedUser(user);
       } catch (err) {
+        pendingLoginIntentRef.current = null;
         setAuth((current) => ({ ...current, error: err.message }));
       } finally {
         setIsAuthenticating(false);
@@ -192,15 +268,16 @@ export function ChatPage() {
         finish(event.data?.user ?? null);
         return;
       }
+      pendingLoginIntentRef.current = null;
       cleanup();
       setIsAuthenticating(false);
       setAuth((current) => ({ ...current, error: event.data?.message ?? "Google sign-in could not be completed." }));
     };
-    // Attach before opening the popup: an existing Google session can finish
-    // fast enough that registering afterward occasionally misses the callback.
+
     window.addEventListener("message", handleMessage);
     popup = window.open("/api/auth/google", "ai-council-google-login", popupFeatures());
     if (!popup) {
+      pendingLoginIntentRef.current = null;
       cleanup();
       setAuth((current) => ({ ...current, error: "Your browser blocked the login popup. Please allow popups and try again." }));
       return;
@@ -209,17 +286,14 @@ export function ChatPage() {
     setIsAuthenticating(true);
     setAuth((current) => ({ ...current, error: "" }));
     closeWatcher = window.setInterval(async () => {
-      if (!popup.closed) return;
-      if (isSettled || isRecovering) return;
+      if (!popup.closed || isSettled || isRecovering) return;
       isRecovering = true;
-      // This path is only a fallback for browsers that close the popup before
-      // delivering postMessage. Normal successful logins use the user included
-      // in the callback event and do not need another database-backed request.
       const user = await waitForAuthenticatedUser(getCurrentUser);
       if (user) {
         await finish(user);
         return;
       }
+      pendingLoginIntentRef.current = null;
       cleanup();
       setIsAuthenticating(false);
     }, 300);
@@ -229,58 +303,179 @@ export function ChatPage() {
   async function signOut() {
     try {
       await logout();
-      restoreRequestRef.current += 1;
-      setSessions(createModeState());
-      setAuth({ user: null, status: "anonymous", error: "" });
+      await enterGuestMode();
     } catch (err) {
       setAuth((current) => ({ ...current, error: err.message }));
     }
   }
 
+  function changeMode(nextMode) {
+    if (nextMode === mode) return;
+    if (nextMode === "auditable" && !isAuditableAllowed) {
+      startLogin({ type: "auditable", mode: "auditable" });
+      return;
+    }
+    dispatch({ type: "mode/set", mode: nextMode });
+    if (auth.user && !chat.histories[nextMode].hasLoaded) loadHistoryPage(nextMode);
+  }
+
+  function toggleModel(id) {
+    if (isLocked) return;
+    const nextModels = selectedModels.includes(id)
+      ? selectedModels.filter((model) => model !== id)
+      : selectedModels.length >= 5
+        ? selectedModels
+        : [...selectedModels, id];
+    patchWorkspace(mode, { selectedModels: nextModels, error: "", errorCode: "" });
+  }
+
+  function toggleInternet() {
+    if (!internetAllowed) {
+      startLogin({ type: "internet", mode });
+      return;
+    }
+    patchWorkspace(mode, {
+      toolAccess: toggleToolAccess(toolAccess, INTERNET_ACCESS),
+      error: "",
+      errorCode: "",
+    });
+  }
+
   async function submit(event) {
     event.preventDefault();
     const question = input.trim();
-    if (!question || isLocked || selectedCountWarning) return;
+    if (!question || isLocked || selectedCountWarning || access.status === "loading") return;
+    if (mode === "auditable" && !isAuditableAllowed) {
+      startLogin({ type: "auditable", mode: "auditable" });
+      return;
+    }
+    if (toolAccess.internet && !internetAllowed) {
+      startLogin({ type: "internet", mode });
+      return;
+    }
+    if (quotaBlocked) {
+      patchWorkspace(mode, {
+        error: `This run needs ${requiredHits} Mesh hits, but only ${access.quota.remaining} remain. Log in to continue.`,
+        errorCode: "GUEST_MESH_QUOTA_EXCEEDED",
+      });
+      return;
+    }
 
-    updateModeSession(mode, (current) => ({ ...current, error: "", input: "", isSubmitting: true }));
+    const targetMode = mode;
+    const requestId = ++submitRequestRef.current[targetMode];
+    patchWorkspace(targetMode, { error: "", errorCode: "", input: "", isSubmitting: true });
+    const payload = {
+      question,
+      context,
+      models: selectedModels,
+      rounds,
+      tools: { internet: Boolean(internetAllowed && toolAccess.internet) },
+    };
 
     try {
-      let id = conversationId;
-      if (!id) {
-        const created = await createConversation({ mode, context });
-        id = created.conversation.id;
-        updateModeSession(mode, (current) => ({ ...current, conversationId: id, conversation: created }));
-      }
-
-      const createdExchange = await createExchange(id, {
-        question,
-        context,
-        models: selectedModels,
-        rounds,
-        tools: toolAccess,
-      });
-      updateModeSession(mode, (current) => ({
-        ...current,
-        context: createdExchange.conversation.conversation.baseContext,
-        conversation: createdExchange.conversation,
-        conversationId: id,
-        isSubmitting: false,
-      }));
+      const result = conversationId
+        ? await createExchange(conversationId, payload)
+        : await startConversation({ ...payload, mode: targetMode });
+      if (result.quota) setAccess((current) => ({ ...current, quota: result.quota }));
+      if (auth.user) loadHistoryPage(targetMode);
+      if (requestId !== submitRequestRef.current[targetMode]) return;
+      dispatch({ type: "workspace/snapshot", mode: targetMode, snapshot: result.conversation });
     } catch (err) {
-      updateModeSession(mode, (current) => ({ ...current, error: err.message, input: question, isSubmitting: false }));
+      if (requestId !== submitRequestRef.current[targetMode]) return;
+      if (err.status === 401 && auth.user) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      if (err.code === "GUEST_MESH_QUOTA_EXCEEDED") {
+        setAccess((current) => ({ ...current, quota: quotaFromError(err, current.quota) }));
+      }
+      patchWorkspace(targetMode, {
+        error: runErrorMessage(err),
+        errorCode: err.code ?? "",
+        input: question,
+        isSubmitting: false,
+      });
     }
   }
 
   async function cancel() {
     if (!activeDiscussion) return;
-    updateModeSession(mode, (current) => ({ ...current, error: "" }));
+    patchWorkspace(mode, { error: "", errorCode: "" });
     try {
       await cancelDiscussion(activeDiscussion.id);
       await refreshConversation(mode, conversationId);
+      if (auth.user) loadHistoryPage(mode);
     } catch (err) {
-      updateModeSession(mode, (current) => ({ ...current, error: err.message }));
+      patchWorkspace(mode, { error: err.message, errorCode: err.code ?? "" });
     }
   }
+
+  function newChat() {
+    selectionRequestRef.current[mode] += 1;
+    submitRequestRef.current[mode] += 1;
+    refreshRequestRef.current[mode] += 1;
+    dispatch({ type: "workspace/reset", mode });
+    dispatch({ type: "drawer/set", open: false });
+  }
+
+  async function selectConversation(id) {
+    if (id === conversationId) {
+      dispatch({ type: "drawer/set", open: false });
+      return;
+    }
+    const targetMode = mode;
+    const requestId = ++selectionRequestRef.current[targetMode];
+    patchWorkspace(targetMode, {
+      conversation: null,
+      conversationId: id,
+      error: "",
+      errorCode: "",
+      input: "",
+      isLoading: true,
+    });
+    dispatch({ type: "drawer/set", open: false });
+    try {
+      const snapshot = await getConversation(id);
+      if (requestId !== selectionRequestRef.current[targetMode]) return;
+      dispatch({ type: "workspace/snapshot", mode: targetMode, snapshot, expectedId: id });
+    } catch (err) {
+      if (requestId !== selectionRequestRef.current[targetMode]) return;
+      if (err.status === 404) {
+        dispatch({ type: "history/remove", mode: targetMode, id });
+        dispatch({ type: "workspace/reset", mode: targetMode });
+        return;
+      }
+      if (err.status === 401) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      patchWorkspace(targetMode, { error: err.message, errorCode: err.code ?? "", isLoading: false });
+    }
+  }
+
+  async function removeConversation(id) {
+    try {
+      await deleteConversation(id);
+      refreshRequestRef.current[mode] += 1;
+      dispatch({ type: "history/remove", mode, id });
+      if (conversationId === id) dispatch({ type: "workspace/reset", mode });
+      await loadHistoryPage(mode);
+    } catch (err) {
+      if (err.status === 401) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      dispatch({ type: "history/error", mode, error: err.message });
+      throw err;
+    }
+  }
+
+  const quotaMessage = quotaBlocked && input.trim()
+    ? `This run needs ${requiredHits} Mesh hits, but only ${access.quota.remaining} remain.`
+    : "";
+  const accessMessage = access.status === "error" ? access.error : "";
+  const composerError = selectedCountWarning || error || quotaMessage || accessMessage;
+  const showLoginAction = isGuest && (quotaBlocked || ["LOGIN_REQUIRED", "GUEST_MESH_QUOTA_EXCEEDED"].includes(errorCode));
 
   return (
     <main className="flex min-h-screen flex-col bg-[radial-gradient(circle_at_top_left,#e0e7ff,transparent_26rem),#f8fafc] text-sm">
@@ -291,103 +486,143 @@ export function ChatPage() {
         selectedModels={selectedModels}
         onToggleModel={toggleModel}
         rounds={rounds}
-        onRoundsChange={(nextRounds) => updateModeSession(mode, (current) => ({ ...current, rounds: nextRounds }))}
+        onRoundsChange={(nextRounds) => patchWorkspace(mode, { rounds: nextRounds, error: "", errorCode: "" })}
         context={context}
-        onContextChange={(nextContext) => updateModeSession(mode, (current) => ({ ...current, context: nextContext }))}
+        onContextChange={(nextContext) => patchWorkspace(mode, { context: nextContext })}
         isLocked={isLocked}
         user={auth.user}
         authError={auth.error}
         isAuthenticating={isAuthenticating}
-        onLogin={startLogin}
+        onLogin={() => startLogin()}
         onLogout={signOut}
+        accessStatus={access.status}
+        isAuditableAllowed={isAuditableAllowed}
+        quota={isGuest ? access.quota : null}
+        onOpenHistory={() => dispatch({ type: "drawer/set", open: true })}
       />
 
-      <Thread
-        conversation={conversation}
-        mode={mode}
-        collapseState={collapseState}
-        onToggleRound={(roundKey) => updateCollapseState(mode, (current) => toggleRoundState(current, roundKey))}
-      />
+      <div className="flex min-h-0 flex-1 items-stretch">
+        {auth.user ? (
+          <ConversationSidebar
+            activeConversationId={conversationId}
+            history={history}
+            isDrawerOpen={chat.drawerOpen}
+            mode={mode}
+            onCloseDrawer={() => dispatch({ type: "drawer/set", open: false })}
+            onDelete={removeConversation}
+            onLoadMore={() => loadHistoryPage(mode, { append: true, cursor: history.nextCursor })}
+            onNewChat={newChat}
+            onSelect={selectConversation}
+          />
+        ) : null}
 
-      <Composer
-        value={input}
-        onChange={(nextInput) => updateModeSession(mode, (current) => ({ ...current, input: nextInput }))}
-        onSubmit={submit}
-        onCancel={cancel}
-        isLocked={isLocked}
-        canCancel={canCancel}
-        error={selectedCountWarning || error}
-        areRoundsCollapsed={collapseState.compact}
-        onToggleRounds={() => updateCollapseState(mode, toggleCompactState)}
-        internetEnabled={toolAccess[INTERNET_ACCESS]}
-        onToggleInternet={() => updateToolAccess(mode, (current) => toggleToolAccess(current, INTERNET_ACCESS))}
-      />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Thread
+            conversation={conversation}
+            mode={mode}
+            isLoading={isLoading}
+            collapseState={collapseState}
+            onToggleRound={(roundKey) => patchWorkspace(mode, {
+              collapseState: toggleRoundState(collapseState, roundKey),
+            })}
+          />
+
+          <Composer
+            value={input}
+            onChange={(nextInput) => patchWorkspace(mode, {
+              input: nextInput,
+              ...(errorCode ? { error: "", errorCode: "" } : {}),
+            })}
+            onSubmit={submit}
+            onCancel={cancel}
+            isLocked={isLocked}
+            isSendDisabled={access.status === "loading" || quotaBlocked}
+            canCancel={canCancel}
+            error={composerError}
+            errorAction={showLoginAction ? { label: "Log in", onClick: () => startLogin() } : null}
+            areRoundsCollapsed={collapseState.compact}
+            onToggleRounds={() => patchWorkspace(mode, {
+              collapseState: normalizeCollapseState(toggleCompactState(collapseState)),
+            })}
+            internetAllowed={internetAllowed}
+            internetEnabled={Boolean(internetAllowed && toolAccess[INTERNET_ACCESS])}
+            onRequestInternetLogin={() => startLogin({ type: "internet", mode })}
+            onToggleInternet={toggleInternet}
+          />
+        </div>
+      </div>
     </main>
   );
 
-  function updateModeSession(targetMode, updater) {
-    setSessions((current) => ({ ...current, [targetMode]: updater(current[targetMode]) }));
-  }
-
-  function updateCollapseState(targetMode, updater) {
-    setCollapseStates((current) => {
-      const next = {
-        ...current,
-        [targetMode]: normalizeCollapseState(updater(current[targetMode])),
-      };
-      return next;
-    });
-  }
-
-  function updateToolAccess(targetMode, updater) {
-    setToolAccessByMode((current) => ({
-      ...current,
-      [targetMode]: updater(current[targetMode]),
-    }));
+  function patchWorkspace(targetMode, patch) {
+    dispatch({ type: "workspace/patch", mode: targetMode, patch });
   }
 }
 
-function createModeState() {
+function createLoadingAccess() {
   return {
-    regular: createSession(),
-    auditable: createSession(),
-  };
-}
-
-function createCollapseStates() {
-  return Object.fromEntries(MODES.map((mode) => [mode, createCollapseState()]));
-}
-
-function createToolAccessByMode() {
-  return Object.fromEntries(MODES.map((mode) => [mode, createToolAccessState()]));
-}
-
-function createSession() {
-  return {
-    context: DEFAULT_CONTEXT,
-    conversation: null,
-    conversationId: null,
+    status: "loading",
+    authenticated: false,
+    allowedModes: [],
+    tools: { internet: false },
+    quota: null,
     error: "",
-    input: "",
-    isSubmitting: false,
-    rounds: 2,
-    selectedModels: DEFAULT_MODELS,
   };
 }
 
-function applyConversationSnapshot(session, conversation) {
-  const latestDiscussion = conversation.exchanges.at(-1)?.discussion;
+function createGuestAccess(error = "") {
   return {
-    ...session,
-    context: conversation.conversation.baseContext,
-    conversation,
-    rounds: latestDiscussion?.rounds ?? session.rounds,
-    selectedModels: latestDiscussion?.models ?? session.selectedModels,
+    status: error ? "error" : "ready",
+    authenticated: false,
+    allowedModes: ["regular"],
+    tools: { internet: false },
+    quota: null,
+    error,
   };
+}
+
+function normalizeAccess(payload) {
+  return {
+    status: "ready",
+    authenticated: Boolean(payload?.authenticated),
+    allowedModes: Array.isArray(payload?.allowedModes) ? payload.allowedModes : ["regular"],
+    tools: { internet: Boolean(payload?.tools?.internet) },
+    quota: payload?.quota ?? null,
+    error: "",
+  };
+}
+
+async function fetchIdentityPair() {
+  const [authResult, accessResult] = await Promise.allSettled([getCurrentUser(), getAccess()]);
+  const user = authResult.status === "fulfilled" ? authResult.value.user : null;
+  const access = accessResult.status === "fulfilled" ? accessResult.value : null;
+  return {
+    user,
+    access,
+    isMismatched: Boolean(access) && Boolean(user) !== Boolean(access.authenticated),
+    error: authResult.status === "rejected" ? authResult.reason.message : "",
+    accessError: accessResult.status === "rejected" ? accessResult.reason.message : "",
+  };
+}
+
+function quotaFromError(error, fallback) {
+  if (![error.limit, error.used, error.remaining].every(Number.isFinite)) return fallback;
+  return {
+    limit: error.limit,
+    used: error.used,
+    remaining: error.remaining,
+    required: error.required,
+    unit: "mesh_hits",
+  };
+}
+
+function runErrorMessage(error) {
+  if (!(error instanceof ApiError)) return error.message;
+  if (error.code === "LOGIN_REQUIRED") return "Log in to use this feature.";
+  if (error.code === "GUEST_QUOTA_UNAVAILABLE") return "Guest usage is temporarily unavailable. Please retry shortly.";
+  return error.message;
 }
 
 function clearLegacyChatStorage() {
-  for (const key of LEGACY_CHAT_STORAGE_KEYS) {
-    localStorage.removeItem(key);
-  }
+  for (const key of LEGACY_CHAT_STORAGE_KEYS) localStorage.removeItem(key);
 }

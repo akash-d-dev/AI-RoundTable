@@ -8,6 +8,11 @@ export async function getCurrentUser() {
   return readJson(response);
 }
 
+export async function getAccess() {
+  const response = await fetch("/api/access");
+  return readJson(response);
+}
+
 export async function logout() {
   const response = await fetch("/api/auth/logout", {
     method: "POST",
@@ -38,6 +43,31 @@ export async function createExchange(conversationId, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+export async function startConversation(payload) {
+  const response = await fetch("/api/conversations/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+export async function listConversations({ mode, cursor, limit = 20 } = {}) {
+  const params = new URLSearchParams();
+  if (mode) params.set("mode", mode);
+  if (cursor) params.set("cursor", cursor);
+  params.set("limit", String(limit));
+  const response = await fetch(`/api/conversations?${params.toString()}`);
+  return readJson(response);
+}
+
+export async function deleteConversation(id) {
+  const response = await fetch(`/api/conversations/${id}`, {
+    method: "DELETE",
   });
   return readJson(response);
 }
@@ -88,10 +118,25 @@ export function openDiscussionEvents(id, handlers) {
   return () => source.close();
 }
 
+export class ApiError extends Error {
+  constructor(response, payload = {}) {
+    super(payload.error ?? "Request failed");
+    this.name = "ApiError";
+    this.status = response.status;
+    this.code = payload.code ?? "";
+    this.loginUrl = payload.loginUrl ?? "";
+    this.details = payload;
+    this.limit = payload.limit;
+    this.used = payload.used;
+    this.remaining = payload.remaining;
+    this.required = payload.required;
+  }
+}
+
 async function readJson(response) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.error ?? "Request failed");
+    throw new ApiError(response, payload);
   }
   return payload;
 }

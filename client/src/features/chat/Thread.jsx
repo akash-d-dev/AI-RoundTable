@@ -17,7 +17,7 @@ const EMPTY_STATE = {
   },
 };
 
-export function Thread({ conversation, mode, collapseState, onToggleRound }) {
+export function Thread({ conversation, mode, collapseState, onToggleRound, isLoading = false }) {
   const bottomRef = useRef(null);
   const exchanges = conversation?.exchanges ?? [];
   const itemCount = exchanges.reduce((count, exchange) => count + exchange.turns.length + Number(Boolean(exchange.brief)), 0);
@@ -25,6 +25,20 @@ export function Thread({ conversation, mode, collapseState, onToggleRound }) {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [itemCount, exchanges.length]);
+
+  if (isLoading) {
+    return (
+      <section className="mx-auto flex w-full flex-1 flex-col justify-center px-4 py-5" aria-busy="true" aria-label="Loading chat">
+        <div className="mx-auto w-full max-w-[1216px] space-y-4">
+          <div className="ml-auto h-16 w-[55%] animate-pulse rounded-2xl bg-slate-200/80" />
+          <div className="h-24 w-[70%] animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-20 w-[65%] animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-28 w-[75%] animate-pulse rounded-2xl bg-slate-100" />
+          <p className="pt-2 text-center text-sm font-semibold text-slate-400">Loading chat…</p>
+        </div>
+      </section>
+    );
+  }
 
   if (!exchanges.length) {
     const copy = EMPTY_STATE[mode] ?? EMPTY_STATE.auditable;
