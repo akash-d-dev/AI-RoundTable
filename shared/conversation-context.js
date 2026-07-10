@@ -14,7 +14,7 @@ export function appendDiscussionToContext(context, snapshot) {
 function buildTranscript(snapshot) {
   const question = snapshot?.discussion?.question?.trim();
   const turns = (snapshot?.turns ?? [])
-    .filter((turn) => turn.status === "completed")
+    .filter((turn) => turn.status === "completed" && !turn.payload?.refrained)
     .map((turn) => {
       const text = formatTurn(turn);
       return text?.trim() ? `${turn.model}: ${text.trim()}` : "";

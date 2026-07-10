@@ -2,7 +2,7 @@ export const INTERNET_ACCESS = "internet";
 
 export function createToolAccessState() {
   return {
-    [INTERNET_ACCESS]: false,
+    [INTERNET_ACCESS]: true,
   };
 }
 

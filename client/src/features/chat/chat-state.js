@@ -14,6 +14,8 @@ export function createWorkspace() {
     input: "",
     isLoading: false,
     isSubmitting: false,
+    liveTurns: {},
+    liveBriefs: {},
     rounds: 2,
     selectedModels: [...DEFAULT_MODELS],
     collapseState: createCollapseState(),
@@ -43,6 +45,7 @@ export function createChatState() {
 export function resetWorkspace(workspace) {
   return {
     ...createWorkspace(),
+    context: workspace?.context ?? "",
     rounds: workspace?.rounds ?? 2,
     selectedModels: [...(workspace?.selectedModels ?? DEFAULT_MODELS)],
     collapseState: workspace?.collapseState ?? createCollapseState(),
@@ -54,7 +57,6 @@ export function applyConversationSnapshot(workspace, snapshot) {
   const latestDiscussion = snapshot?.exchanges?.at(-1)?.discussion;
   return {
     ...workspace,
-    context: snapshot?.conversation?.baseContext ?? "",
     conversation: snapshot,
     conversationId: snapshot?.conversation?.id ?? workspace.conversationId,
     error: "",
@@ -68,6 +70,125 @@ export function applyConversationSnapshot(workspace, snapshot) {
       ...(latestDiscussion?.tools ?? workspace.toolAccess),
     },
   };
+}
+
+export function stopDiscussion(workspace, discussionId) {
+  const exchange = workspace.conversation?.exchanges?.find((row) => row.discussion.id === discussionId);
+  if (!exchange) return workspace;
+  const mode = workspace.conversation?.conversation?.mode;
+  const liveTurns = Object.values(workspace.liveTurns[discussionId] ?? {});
+  const stoppedTurns = mode === "regular"
+    ? liveTurns
+      .filter((turn) => turn.content?.trim())
+      .map((turn) => ({ ...turn, status: "stopped", payload: { text: turn.content, refrained: false } }))
+    : [];
+  const mergedTurns = upsertTurns(exchange.turns, stoppedTurns);
+  const liveBrief = workspace.liveBriefs[discussionId];
+  const stoppedBrief = mode === "regular" && liveBrief?.content?.trim()
+    ? { status: "stopped", payload: emptyBriefPayload(liveBrief.content) }
+    : exchange.brief;
+  return updateExchange({
+    ...workspace,
+    liveTurns: omitKey(workspace.liveTurns, discussionId),
+    liveBriefs: omitKey(workspace.liveBriefs, discussionId),
+    error: "",
+    errorCode: "",
+    isLoading: false,
+    isSubmitting: false,
+  }, discussionId, (current) => ({
+    ...current,
+    discussion: { ...current.discussion, status: "cancelled", completionReason: "user_stopped" },
+    turns: mergedTurns,
+    brief: stoppedBrief,
+  }));
+}
+
+export function applyStreamEvent(workspace, discussionId, event) {
+  const exchange = workspace.conversation?.exchanges?.find((row) => row.discussion.id === discussionId);
+  if (!exchange) return workspace;
+  if (exchange.discussion.status === "cancelled" && event.type !== "discussion_cancelled") {
+    return workspace;
+  }
+
+  if (event.type === "stream_snapshot") {
+    return {
+      ...workspace,
+      liveTurns: {
+        ...workspace.liveTurns,
+        [discussionId]: Object.fromEntries((event.data.turns ?? []).map((turn) => [turn.id, turn])),
+      },
+      liveBriefs: event.data.brief
+        ? { ...workspace.liveBriefs, [discussionId]: event.data.brief }
+        : omitKey(workspace.liveBriefs, discussionId),
+    };
+  }
+  if (event.type === "turn_started") {
+    return {
+      ...workspace,
+      liveTurns: {
+        ...workspace.liveTurns,
+        [discussionId]: { ...(workspace.liveTurns[discussionId] ?? {}), [event.data.turn.id]: event.data.turn },
+      },
+    };
+  }
+  if (event.type === "turn_delta") {
+    const current = workspace.liveTurns[discussionId]?.[event.data.turnId];
+    if (!current) return workspace;
+    return {
+      ...workspace,
+      liveTurns: {
+        ...workspace.liveTurns,
+        [discussionId]: {
+          ...workspace.liveTurns[discussionId],
+          [event.data.turnId]: { ...current, content: `${current.content ?? ""}${event.data.delta ?? ""}` },
+        },
+      },
+    };
+  }
+  if (event.type === "turn_completed") {
+    const nextLiveTurns = { ...(workspace.liveTurns[discussionId] ?? {}) };
+    delete nextLiveTurns[event.data.turn.id];
+    return updateExchange({
+      ...workspace,
+      liveTurns: { ...workspace.liveTurns, [discussionId]: nextLiveTurns },
+    }, discussionId, (current) => ({ ...current, turns: upsertTurns(current.turns, [event.data.turn]) }));
+  }
+  if (event.type === "brief_started") {
+    return { ...workspace, liveBriefs: { ...workspace.liveBriefs, [discussionId]: event.data.brief } };
+  }
+  if (event.type === "brief_delta") {
+    const current = workspace.liveBriefs[discussionId] ?? { content: "", status: "streaming" };
+    return {
+      ...workspace,
+      liveBriefs: {
+        ...workspace.liveBriefs,
+        [discussionId]: { ...current, content: `${current.content ?? ""}${event.data.delta ?? ""}` },
+      },
+    };
+  }
+  if (event.type === "brief_completed") {
+    return updateExchange({
+      ...workspace,
+      liveBriefs: omitKey(workspace.liveBriefs, discussionId),
+    }, discussionId, (current) => ({ ...current, brief: event.data.brief }));
+  }
+  const terminalStatus = {
+    discussion_completed: "completed",
+    discussion_cancelled: "cancelled",
+    discussion_failed: "failed",
+  }[event.type];
+  if (terminalStatus) {
+    return updateExchange({
+      ...workspace,
+      liveTurns: omitKey(workspace.liveTurns, discussionId),
+      liveBriefs: omitKey(workspace.liveBriefs, discussionId),
+      isSubmitting: false,
+    }, discussionId, (current) => ({
+      ...current,
+      discussion: { ...current.discussion, ...event.data, status: terminalStatus },
+    }));
+  }
+  return workspace;
 }
 
 export function mergeHistoryPage(history, page, append = false) {
@@ -111,6 +232,35 @@ export function chatReducer(state, action) {
         workspaces: {
           ...state.workspaces,
           [action.mode]: applyConversationSnapshot(state.workspaces[action.mode], action.snapshot),
+        },
+      };
+    case "workspace/discussion-stop": {
+      const currentWorkspace = state.workspaces[action.mode];
+      const conversationId = currentWorkspace.conversationId;
+      const nextWorkspace = stopDiscussion(currentWorkspace, action.discussionId);
+      const latestStatus = nextWorkspace.conversation?.exchanges?.at(-1)?.discussion.status ?? null;
+      return {
+        ...state,
+        workspaces: {
+          ...state.workspaces,
+          [action.mode]: nextWorkspace,
+        },
+        histories: {
+          ...state.histories,
+          [action.mode]: {
+            ...state.histories[action.mode],
+            items: state.histories[action.mode].items
+              .map((item) => item.id === conversationId ? { ...item, latestStatus } : item),
+          },
+        },
+      };
+    }
+    case "workspace/event":
+      return {
+        ...state,
+        workspaces: {
+          ...state.workspaces,
+          [action.mode]: applyStreamEvent(state.workspaces[action.mode], action.discussionId, action.event),
         },
       };
     case "workspace/reset":
@@ -164,4 +314,41 @@ export function chatReducer(state, action) {
     default:
       return state;
   }
+}
+
+function updateExchange(workspace, discussionId, updater) {
+  if (!workspace.conversation) return workspace;
+  return {
+    ...workspace,
+    conversation: {
+      ...workspace.conversation,
+      exchanges: workspace.conversation.exchanges.map((exchange) =>
+        exchange.discussion.id === discussionId ? updater(exchange) : exchange),
+    },
+  };
+}
+
+function upsertTurns(currentTurns = [], incomingTurns = []) {
+  const rows = new Map(currentTurns.map((turn) => [turn.id, turn]));
+  incomingTurns.forEach((turn) => rows.set(turn.id, turn));
+  return [...rows.values()].sort((left, right) => left.round - right.round || left.createdAt?.localeCompare(right.createdAt ?? "") || 0);
+}
+
+function omitKey(object, key) {
+  const next = { ...object };
+  delete next[key];
+  return next;
+}
+
+function emptyBriefPayload(outcome) {
+  return {
+    outcome,
+    agreements: [],
+    disagreements: [],
+    tradeOffs: [],
+    assumptions: [],
+    unresolvedQuestions: [],
+    opinionChanges: [],
+    invalidItems: [],
+  };
 }

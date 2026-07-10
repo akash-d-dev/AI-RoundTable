@@ -5,6 +5,7 @@ export function buildRoundZeroMessages({ question, context, alias, internetEnabl
       content: [
         `You are ${alias}, a participant in an auditable AI decision room.`,
         "Give an independent position before seeing other models.",
+        "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Preserve uncertainty. Do not overstate consensus. Label assumptions.",
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input.",
         "Return JSON only. No markdown.",
@@ -39,8 +40,9 @@ export function buildCritiqueMessages({
         `You are ${alias}, a participant in an auditable AI decision room.`,
         "You are reading anonymized peer turns. Challenge weak reasoning. Preserve useful dissent.",
         "If your view changes, explain exactly which peer turn or claim caused it.",
+        refrainInstruction(),
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input and peer turns.",
-        "Return JSON only. No markdown.",
+        "Unless refraining, return JSON only. No markdown.",
       ].join("\n"),
     },
     {
@@ -66,6 +68,7 @@ export function buildRegularRoundZeroMessages({ question, context, model, intern
       content: [
         `You are ${model} in a free-form multi-model debate.`,
         "Answer freely. Be sharp, opinionated, and useful. No JSON.",
+        "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
         ...(internetEnabled ? [internetToolInstruction()] : []),
       ].join("\n"),
@@ -89,6 +92,7 @@ export function buildRegularDebateMessages({ question, context, model, round, pr
       content: [
         `You are ${model} in round ${round} of a free-form multi-model debate.`,
         "React to the other models, argue your case, joke lightly if natural, and change your mind if convinced.",
+        refrainInstruction(),
         "Do not force a structure or return JSON.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
         ...(internetEnabled ? [internetToolInstruction()] : []),
@@ -100,12 +104,27 @@ export function buildRegularDebateMessages({ question, context, model, round, pr
         `Question: ${question}`,
         context ? `Context: ${context}` : "",
         "Transcript so far:",
-        priorTurns.map((turn) => `${turn.model} (round ${turn.round}):\n${turn.content}`).join("\n\n"),
+        priorTurns.map(formatRegularTurn).join("\n\n"),
       ]
         .filter(Boolean)
         .join("\n\n"),
     },
   ];
+}
+
+export const REFRAIN_TOKEN = "[[REFRAIN]]";
+
+export function isRefrainResponse(content) {
+  return typeof content === "string" && content.trim().toUpperCase() === REFRAIN_TOKEN;
+}
+
+function refrainInstruction() {
+  return `If you have no useful contribution this round, reply with exactly ${REFRAIN_TOKEN} and nothing else. This is temporary; reconsider speaking in every later round.`;
+}
+
+function formatRegularTurn(turn) {
+  const content = turn.payload?.refrained ? "[Refrained from speaking this round]" : turn.content;
+  return `${turn.model} (round ${turn.round}):\n${content}`;
 }
 
 function internetToolInstruction() {
@@ -117,6 +136,7 @@ function publicTurn(turn) {
     turnId: turn.id,
     alias: turn.alias,
     round: turn.round,
+    refrained: Boolean(turn.payload?.refrained),
     position: turn.payload?.position ?? turn.content,
     claims: turn.payload?.claims ?? [],
     assumptions: turn.payload?.assumptions ?? [],

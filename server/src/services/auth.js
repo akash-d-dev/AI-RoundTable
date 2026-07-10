@@ -47,6 +47,8 @@ function normalizeUser(user) {
     email: user.email,
     displayName: user.displayName,
     avatarUrl: user.avatarUrl ?? null,
+    regularContext: user.regularContext ?? "",
+    auditableContext: user.auditableContext ?? "",
   };
 }
 

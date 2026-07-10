@@ -106,7 +106,7 @@ export function Composer({
                 onClick={onCancel}
                 className="focus-ring rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-700 shadow-sm"
               >
-                Cancel
+                Stop
               </button>
             ) : null}
             <button

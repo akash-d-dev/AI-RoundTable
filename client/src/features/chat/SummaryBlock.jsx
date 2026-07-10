@@ -14,9 +14,10 @@ export function SummaryBlock({ brief, mode }) {
   const payload = brief.payload;
 
   if (mode === "regular") {
+    const label = brief.status === "streaming" ? "Writing summary" : brief.status === "stopped" ? "Summary stopped" : "Final summary";
     return (
       <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-[15.5px] shadow-sm">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">Final summary</p>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">{label}</p>
         <MarkdownContent text={payload.outcome} className="mt-2 leading-6 text-slate-800" />
       </section>
     );

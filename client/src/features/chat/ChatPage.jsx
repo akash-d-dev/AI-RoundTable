@@ -9,13 +9,15 @@ import {
   getConversation,
   getCurrentUser,
   getModels,
+  getUserContext,
   listConversations,
   logout,
   openDiscussionEvents,
+  saveUserContext,
   startConversation,
 } from "../../lib/api.js";
 import { isAuthMessage, isAuthSuccessMessage, popupFeatures, waitForAuthenticatedUser } from "./auth-popup.js";
-import { chatReducer, createChatState } from "./chat-state.js";
+import { CHAT_MODES, chatReducer, createChatState } from "./chat-state.js";
 import { areAllRoundsCollapsed, collectRoundKeys, normalizeCollapseState, toggleAllRoundsState, toggleRoundState } from "./collapse-state.js";
 import { Composer } from "./Composer.jsx";
 import { ConversationSidebar } from "./ConversationSidebar.jsx";
@@ -25,6 +27,11 @@ import { TopSettingsBar } from "./TopSettingsBar.jsx";
 
 const LEGACY_CHAT_STORAGE_KEYS = ["ai-council:conversation-ids:v1", "ai-council:thread-collapse:v1"];
 const TERMINAL_EVENTS = new Set(["discussion_completed", "discussion_failed", "discussion_cancelled"]);
+const CONTEXT_SAVE_DELAY_MS = 500;
+
+function createContextSaveState() {
+  return Object.fromEntries(CHAT_MODES.map((mode) => [mode, false]));
+}
 
 export function ChatPage() {
   const [chat, dispatch] = useReducer(chatReducer, undefined, createChatState);
@@ -32,9 +39,12 @@ export function ChatPage() {
   const [executionMode, setExecutionMode] = useState("standard");
   const [auth, setAuth] = useState({ user: null, status: "loading", error: "" });
   const [access, setAccess] = useState(createLoadingAccess);
+  const [contextSaveState, setContextSaveState] = useState(createContextSaveState);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const loginCleanupRef = useRef(null);
   const pendingLoginIntentRef = useRef(null);
+  const contextSaveTimersRef = useRef(createContextSaveState());
+  const contextSaveRequestRef = useRef(Object.fromEntries(CHAT_MODES.map((targetMode) => [targetMode, 0])));
   const historyRequestRef = useRef({ regular: 0, auditable: 0 });
   const selectionRequestRef = useRef({ regular: 0, auditable: 0 });
   const submitRequestRef = useRef({ regular: 0, auditable: 0 });
@@ -66,8 +76,7 @@ export function ChatPage() {
   const requiredHits = estimateMeshCalls(selectedModels.length, rounds);
   const isGuest = access.status !== "loading" && !access.authenticated;
   const isAuditableAllowed = access.allowedModes.includes("auditable");
-  const isCompareDemo = executionMode === "compare-demo";
-  const internetAllowed = Boolean(access.tools.internet && !isCompareDemo);
+  const internetAllowed = Boolean(access.tools.internet);
   const quotaBlocked = Boolean(isGuest && access.quota && requiredHits > access.quota.remaining);
 
   const selectedCountWarning = useMemo(() => {
@@ -78,6 +87,24 @@ export function ChatPage() {
 
   const roundKeys = useMemo(() => collectRoundKeys(conversation), [conversation]);
   const areRoundsCollapsed = areAllRoundsCollapsed(collapseState, roundKeys);
+
+  const cancelContextSaves = useCallback(({ resetState = true } = {}) => {
+    for (const targetMode of CHAT_MODES) {
+      if (contextSaveTimersRef.current[targetMode]) {
+        window.clearTimeout(contextSaveTimersRef.current[targetMode]);
+        contextSaveTimersRef.current[targetMode] = null;
+      }
+      contextSaveRequestRef.current[targetMode] += 1;
+    }
+    if (resetState) setContextSaveState(createContextSaveState());
+  }, []);
+
+  const loadUserContextPrefs = useCallback(async () => {
+    const contexts = await getUserContext();
+    dispatch({ type: "workspace/patch", mode: "regular", patch: { context: contexts.regular ?? "" } });
+    dispatch({ type: "workspace/patch", mode: "auditable", patch: { context: contexts.auditable ?? "" } });
+    return contexts;
+  }, []);
 
   const loadHistoryPage = useCallback(async (targetMode, { append = false, cursor = null } = {}) => {
     const requestId = ++historyRequestRef.current[targetMode];
@@ -97,6 +124,7 @@ export function ChatPage() {
   }, []);
 
   const enterGuestMode = useCallback(async (message = "") => {
+    cancelContextSaves();
     historyRequestRef.current.regular += 1;
     historyRequestRef.current.auditable += 1;
     selectionRequestRef.current.regular += 1;
@@ -112,7 +140,7 @@ export function ChatPage() {
     } catch (err) {
       setAccess(createGuestAccess(err.message));
     }
-  }, []);
+  }, [cancelContextSaves]);
   enterGuestRef.current = enterGuestMode;
 
   const refreshConversation = useCallback(async (targetMode, id) => {
@@ -163,6 +191,16 @@ export function ChatPage() {
         setAccess(normalized);
         if (identity.user && normalized.authenticated) {
           setAuth({ user: identity.user, status: "authenticated", error: "" });
+          try {
+            await loadUserContextPrefs();
+          } catch (err) {
+            if (!isCurrent) return;
+            if (err.status === 401) {
+              await enterGuestMode("Your session expired. Log in to continue.");
+              return;
+            }
+            setAuth((current) => ({ ...current, error: err.message }));
+          }
           await loadHistoryPage("regular");
           return;
         }
@@ -182,9 +220,10 @@ export function ChatPage() {
     return () => {
       isCurrent = false;
     };
-  }, [loadHistoryPage]);
+  }, [enterGuestMode, loadHistoryPage, loadUserContextPrefs]);
 
   useEffect(() => () => loginCleanupRef.current?.(), []);
+  useEffect(() => () => cancelContextSaves({ resetState: false }), [cancelContextSaves]);
 
   useEffect(() => {
     if (!activeDiscussion || !conversationId) return undefined;
@@ -193,7 +232,7 @@ export function ChatPage() {
     refreshConversation(targetMode, id);
     const close = openDiscussionEvents(activeDiscussion.id, {
       onEvent: (event) => {
-        refreshConversation(targetMode, id);
+        dispatch({ type: "workspace/event", mode: targetMode, discussionId: activeDiscussion.id, event });
         if (auth.user && TERMINAL_EVENTS.has(event.type)) loadHistoryPage(targetMode);
       },
       onError: () => dispatch({
@@ -237,6 +276,15 @@ export function ChatPage() {
     dispatch({ type: "mode/set", mode: targetMode });
     if (intent?.type === "internet") {
       dispatch({ type: "workspace/patch", mode: targetMode, patch: { toolAccess: { internet: true } } });
+    }
+    try {
+      await loadUserContextPrefs();
+    } catch (err) {
+      if (err.status === 401) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      setAuth((current) => ({ ...current, error: err.message }));
     }
     await loadHistoryPage(targetMode);
   }
@@ -347,16 +395,44 @@ export function ChatPage() {
     });
   }
 
+  function scheduleContextSave(targetMode, nextContext) {
+    const requestId = ++contextSaveRequestRef.current[targetMode];
+    if (contextSaveTimersRef.current[targetMode]) {
+      window.clearTimeout(contextSaveTimersRef.current[targetMode]);
+    }
+    contextSaveTimersRef.current[targetMode] = window.setTimeout(async () => {
+      if (requestId !== contextSaveRequestRef.current[targetMode]) return;
+      contextSaveTimersRef.current[targetMode] = null;
+      setContextSaveState((current) => ({ ...current, [targetMode]: true }));
+      try {
+        await saveUserContext({ mode: targetMode, context: nextContext });
+      } catch (err) {
+        if (requestId !== contextSaveRequestRef.current[targetMode]) return;
+        if (err.status === 401) {
+          await enterGuestMode("Your session expired. Log in to continue.");
+          return;
+        }
+        setAuth((current) => ({ ...current, error: err.message }));
+      } finally {
+        if (requestId === contextSaveRequestRef.current[targetMode]) {
+          setContextSaveState((current) => ({ ...current, [targetMode]: false }));
+        }
+      }
+    }, CONTEXT_SAVE_DELAY_MS);
+  }
+
+  function changeContext(nextContext) {
+    const targetMode = mode;
+    patchWorkspace(targetMode, { context: nextContext });
+    if (auth.user) scheduleContextSave(targetMode, nextContext);
+  }
+
   async function submit(event) {
     event.preventDefault();
     const question = input.trim();
     if (!question || isLocked || selectedCountWarning || access.status === "loading") return;
     if (mode === "auditable" && !isAuditableAllowed) {
       startLogin({ type: "auditable", mode: "auditable" });
-      return;
-    }
-    if (toolAccess.internet && !internetAllowed) {
-      startLogin({ type: "internet", mode });
       return;
     }
     if (quotaBlocked) {
@@ -406,13 +482,18 @@ export function ChatPage() {
 
   async function cancel() {
     if (!activeDiscussion) return;
-    patchWorkspace(mode, { error: "", errorCode: "" });
+    const targetMode = mode;
+    const discussionId = activeDiscussion.id;
+    refreshRequestRef.current[targetMode] += 1;
+    historyRequestRef.current[targetMode] += 1;
+    dispatch({ type: "workspace/discussion-stop", mode: targetMode, discussionId });
     try {
-      await cancelDiscussion(activeDiscussion.id);
-      await refreshConversation(mode, conversationId);
-      if (auth.user) loadHistoryPage(mode);
+      await cancelDiscussion(discussionId);
+      await refreshConversation(targetMode, conversationId);
+      if (auth.user) loadHistoryPage(targetMode);
     } catch (err) {
-      patchWorkspace(mode, { error: err.message, errorCode: err.code ?? "" });
+      if (err.status === 404) return;
+      patchWorkspace(targetMode, { error: err.message, errorCode: err.code ?? "" });
     }
   }
 
@@ -494,7 +575,8 @@ export function ChatPage() {
         rounds={rounds}
         onRoundsChange={(nextRounds) => patchWorkspace(mode, { rounds: nextRounds, error: "", errorCode: "" })}
         context={context}
-        onContextChange={(nextContext) => patchWorkspace(mode, { context: nextContext })}
+        onContextChange={changeContext}
+        isContextSaving={contextSaveState[mode]}
         isLocked={isLocked}
         user={auth.user}
         authStatus={auth.status}
@@ -528,6 +610,8 @@ export function ChatPage() {
           <Thread
             conversation={conversation}
             mode={mode}
+            liveTurns={workspace.liveTurns}
+            liveBriefs={workspace.liveBriefs}
             isLoading={isLoading}
             collapseState={collapseState}
             onToggleRound={(roundKey) => patchWorkspace(mode, {
@@ -554,7 +638,7 @@ export function ChatPage() {
             })}
             internetAllowed={internetAllowed}
             internetEnabled={Boolean(internetAllowed && toolAccess[INTERNET_ACCESS])}
-            internetUnavailableReason={isCompareDemo ? "Unavailable while Compare diagnostic mode is active." : ""}
+            internetUnavailableReason=""
             onRequestInternetLogin={() => startLogin({ type: "internet", mode })}
             onToggleInternet={toggleInternet}
           />

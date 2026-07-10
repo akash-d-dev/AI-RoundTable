@@ -206,6 +206,18 @@ export class MemoryStore {
     return event;
   }
 
+  publishEvent(discussionId, type, payload = {}) {
+    const event = {
+      id: null,
+      discussionId,
+      type,
+      payload,
+      createdAt: new Date().toISOString(),
+    };
+    this.emitter.emit(`event:${discussionId}`, event);
+    return event;
+  }
+
   async listEvents(discussionId, afterId = 0) {
     return (this.events.get(discussionId) ?? []).filter((event) => event.id > afterId);
   }

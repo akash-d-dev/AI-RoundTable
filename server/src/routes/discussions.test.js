@@ -79,6 +79,7 @@ describe("discussion routes", () => {
 
     expect(snapshot.turns).toHaveLength(6);
     expect(snapshot.discussion.mode).toBe("auditable");
+    expect(snapshot.discussion).toMatchObject({ completionReason: "round_limit_reached", endedAtRound: 1 });
     expect(snapshot.turns.every((turn) => turn.payload.claims.length > 0)).toBe(true);
     expect(snapshot.brief.payload.agreements.length).toBeGreaterThan(0);
     expect(snapshot.brief.payload.invalidItems).toHaveLength(0);
@@ -116,6 +117,7 @@ describe("discussion routes", () => {
     });
 
     expect(snapshot.discussion.mode).toBe("regular");
+    expect(snapshot.discussion).toMatchObject({ completionReason: "round_limit_reached", endedAtRound: 1 });
     expect(snapshot.turns).toHaveLength(4);
     expect(snapshot.turns.every((turn) => turn.payload.text === turn.content)).toBe(true);
     expect(snapshot.turns.some((turn) => turn.payload.claims)).toBe(false);
@@ -171,7 +173,7 @@ describe("discussion routes", () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });
     const compareInitial = vi.spyOn(meshGateway, "compareInitial");
-    const completeWithTools = vi.spyOn(meshGateway, "completeWithTools");
+    const streamWithTools = vi.spyOn(meshGateway, "streamWithTools");
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
     const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
 
@@ -190,11 +192,11 @@ describe("discussion routes", () => {
 
     expect(snapshot.discussion.tools).toEqual({ internet: true });
     expect(compareInitial).not.toHaveBeenCalled();
-    expect(completeWithTools).toHaveBeenCalledTimes(5);
+    expect(streamWithTools).toHaveBeenCalledTimes(5);
     await app.close();
   });
 
-  it("cancels without recording aborted turns", async () => {
+  it("stops without recording aborted turns or deleting the discussion", async () => {
     const store = new MemoryStore();
     const meshGateway = {
       compareInitial: ({ signal }) =>
@@ -223,14 +225,17 @@ describe("discussion routes", () => {
 
     const cancelResponse = await app.inject({ method: "POST", url: `/api/discussions/${id}/cancel` });
     expect(cancelResponse.statusCode).toBe(200);
-
-    const snapshot = await waitFor(async () => {
-      const response = await app.inject({ method: "GET", url: `/api/discussions/${id}` });
-      const body = response.json();
-      return body.discussion.status === "cancelled" ? body : null;
+    expect(cancelResponse.json()).toMatchObject({
+      ok: true,
+      snapshot: { discussion: { id, status: "cancelled", completionReason: "user_stopped" }, turns: [], brief: null },
     });
 
-    expect(snapshot.turns).toEqual([]);
+    const response = await app.inject({ method: "GET", url: `/api/discussions/${id}` });
+    expect(response.statusCode).toBe(200);
+    expect(await store.getDiscussion(id)).toMatchObject({ status: "cancelled", completionReason: "user_stopped" });
+    expect(await store.listTurns(id)).toEqual([]);
+    expect((await store.listEvents(id)).some((event) => event.type === "discussion_cancelled")).toBe(true);
+    expect(await store.getBrief(id)).toBeNull();
     await app.close();
   });
 

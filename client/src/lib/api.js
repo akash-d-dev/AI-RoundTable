@@ -13,6 +13,20 @@ export async function getAccess() {
   return readJson(response);
 }
 
+export async function getUserContext() {
+  const response = await fetch("/api/user/context");
+  return readJson(response);
+}
+
+export async function saveUserContext(payload) {
+  const response = await fetch("/api/user/context", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
 export async function logout() {
   const response = await fetch("/api/auth/logout", {
     method: "POST",
@@ -107,7 +121,12 @@ export function openDiscussionEvents(id, handlers) {
   [
     "discussion_created",
     "stage_started",
+    "stream_snapshot",
+    "turn_started",
+    "turn_delta",
     "turn_completed",
+    "brief_started",
+    "brief_delta",
     "brief_completed",
     "discussion_completed",
     "discussion_failed",

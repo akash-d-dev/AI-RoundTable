@@ -5,6 +5,8 @@ import {
   buildRegularDebateMessages,
   buildRegularRoundZeroMessages,
   buildRoundZeroMessages,
+  isRefrainResponse,
+  REFRAIN_TOKEN,
 } from "../prompts/participant.js";
 import { compactError, safeJsonParse } from "./json.js";
 import { OrganizerService } from "./organizer.js";
@@ -32,6 +34,11 @@ export class DiscussionOrchestrator {
     this.organizer = new OrganizerService(meshGateway, this.toolCallingService);
     this.retentionHours = retentionHours;
     this.abortControllers = new Map();
+    this.stoppedDiscussionIds = new Set();
+    this.settledStoppedRuns = new Set();
+    this.runningDiscussionIds = new Set();
+    this.activeTurnStreams = new Map();
+    this.activeBriefStreams = new Map();
   }
 
   async create({
@@ -60,6 +67,8 @@ export class DiscussionOrchestrator {
       rounds,
       tools,
       status: "queued",
+      completionReason: null,
+      endedAtRound: null,
       error: null,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
@@ -74,6 +83,16 @@ export class DiscussionOrchestrator {
     queueMicrotask(() => {
       this.run(discussion.id, controller.signal).catch(async (error) => {
         await this.failDiscussion(discussion.id, error);
+      }).finally(() => {
+        this.abortControllers.delete(discussion.id);
+        if (this.stoppedDiscussionIds.has(discussion.id)) {
+          this.settledStoppedRuns.add(discussion.id);
+          this.cleanupStoppedRun(discussion.id);
+        } else {
+          this.activeTurnStreams.delete(discussion.id);
+          this.activeBriefStreams.delete(discussion.id);
+        }
+        this.runningDiscussionIds.delete(discussion.id);
       });
     });
 
@@ -125,33 +144,80 @@ export class DiscussionOrchestrator {
   }
 
   async cancel(discussionId) {
+    this.stoppedDiscussionIds.add(discussionId);
     const controller = this.abortControllers.get(discussionId);
     controller?.abort();
     this.abortControllers.delete(discussionId);
-    await this.store.updateDiscussion(discussionId, { status: "cancelled" });
-    await this.store.addEvent(discussionId, "discussion_cancelled", {});
-    await this.refreshConversationMemory(discussionId);
+
+    const discussion = await this.store.getDiscussion(discussionId);
+    if (!discussion) {
+      this.stoppedDiscussionIds.delete(discussionId);
+      return { ok: true, snapshot: null };
+    }
+    if (!["queued", "running"].includes(discussion.status)) {
+      if (discussion.status !== "cancelled" || !this.runningDiscussionIds.has(discussionId)) {
+        this.stoppedDiscussionIds.delete(discussionId);
+      }
+      return { ok: true, snapshot: await this.store.snapshot(discussionId) };
+    }
+
+    await this.persistStoppedStreams(discussion);
+    const retainedTurns = await this.store.listTurns(discussionId);
+    const endedAtRound = retainedTurns.length ? Math.max(...retainedTurns.map((turn) => turn.round)) : null;
+    await this.store.updateDiscussion(discussionId, {
+      status: "cancelled",
+      completionReason: "user_stopped",
+      endedAtRound,
+    });
+    await this.store.addEvent(discussionId, "discussion_cancelled", {
+      completionReason: "user_stopped",
+      endedAtRound,
+    });
+    const snapshot = await this.store.snapshot(discussionId);
+    this.cleanupStoppedRun(discussionId);
+    return { ok: true, snapshot };
+  }
+
+  liveSnapshot(discussionId) {
+    return {
+      turns: [...(this.activeTurnStreams.get(discussionId)?.values() ?? [])].map(publicLiveTurn),
+      brief: this.activeBriefStreams.has(discussionId)
+        ? { ...this.activeBriefStreams.get(discussionId) }
+        : null,
+    };
   }
 
   async run(discussionId, signal) {
-    if (signal.aborted) return;
+    this.runningDiscussionIds.add(discussionId);
+    this.throwIfStopped(discussionId, signal);
     const discussion = await this.store.getDiscussion(discussionId);
-    if (!discussion || discussion.status === "cancelled" || signal.aborted) return;
+    if (!discussion) return;
+    this.throwIfStopped(discussionId, signal);
 
     await this.store.updateDiscussion(discussionId, { status: "running" });
     await this.store.addEvent(discussionId, "stage_started", { stage: "round_zero" });
     await this.runRoundZero(discussion, signal);
-    this.throwIfAborted(signal);
+    this.throwIfStopped(discussionId, signal);
 
+    let completionReason = "round_limit_reached";
+    let endedAtRound = discussion.rounds;
     for (let round = 1; round <= discussion.rounds; round += 1) {
+      this.throwIfStopped(discussionId, signal);
       await this.store.addEvent(discussionId, "stage_started", { stage: discussion.mode === "regular" ? "debate" : "critique", round });
-      await this.runCritiqueRound(discussion, round, signal);
-      this.throwIfAborted(signal);
+      const roundTurns = await this.runCritiqueRound(discussion, round, signal);
+      this.throwIfStopped(discussionId, signal);
+      if (didAllAgentsRefrain(roundTurns, discussion.models.length)) {
+        completionReason = "all_agents_refrained";
+        endedAtRound = round;
+        await this.store.addEvent(discussionId, "debate_ended_early", { completionReason, endedAtRound });
+        break;
+      }
     }
 
     await this.store.addEvent(discussionId, "stage_started", { stage: "organizer" });
-    const successfulTurns = (await this.store.listTurns(discussionId)).filter((turn) => turn.status === "completed");
-    const brief = await this.organizer.createBrief({
+    const successfulTurns = (await this.store.listTurns(discussionId)).filter(isSpokenTurn);
+    const briefStream = this.startBriefStream(discussion);
+    const generatedBrief = await this.organizer.createBrief({
       discussion,
       turns: successfulTurns,
       signal,
@@ -160,22 +226,33 @@ export class DiscussionOrchestrator {
         round: null,
         phase: "organizer",
       }),
+      onDelta: (delta) => this.appendBriefDelta(discussion, briefStream, delta),
     });
-    await this.store.saveBrief(discussionId, "completed", brief);
+    this.throwIfStopped(discussionId, signal);
+    const brief = annotateEarlyCompletion(generatedBrief, completionReason, endedAtRound);
+    const savedBrief = await this.store.saveBrief(discussionId, "completed", brief);
+    this.activeBriefStreams.delete(discussionId);
+    this.throwIfStopped(discussionId, signal);
     await this.refreshConversationMemory(discussionId);
-    await this.store.addEvent(discussionId, "brief_completed", { brief });
-    await this.store.updateDiscussion(discussionId, { status: "completed" });
-    await this.store.addEvent(discussionId, "discussion_completed", {});
-    this.abortControllers.delete(discussionId);
+    this.throwIfStopped(discussionId, signal);
+    await this.store.addEvent(discussionId, "brief_completed", { brief: savedBrief });
+    await this.store.updateDiscussion(discussionId, { status: "completed", completionReason, endedAtRound });
+    await this.store.addEvent(discussionId, "discussion_completed", { completionReason, endedAtRound });
   }
 
   async runRoundZero(discussion, signal) {
     const startedAt = Date.now();
-    let rows;
     if (discussion.tools?.internet) {
-      rows = await Promise.all(
+      return Promise.all(
         discussion.models.map(async (model, index) => {
           const alias = ALIASES[index] ?? `Model ${index + 1}`;
+          const draft = this.startTurnStream({
+            discussion,
+            model,
+            alias,
+            round: 0,
+            phase: "independent",
+          });
           const messages =
             discussion.mode === "regular"
               ? buildRegularRoundZeroMessages({
@@ -191,76 +268,87 @@ export class DiscussionOrchestrator {
                   internetEnabled: true,
                 });
           try {
-            return {
+            const content = await this.completeParticipant({
+              discussion,
               model,
-              content: await this.completeParticipant({
-                discussion,
-                model,
-                messages,
-                round: 0,
-                phase: "independent",
-                signal,
-              }),
-              latencyMs: Date.now() - startedAt,
-            };
+              messages,
+              round: 0,
+              phase: "independent",
+              signal,
+              onDelta: (delta) => this.appendTurnDelta(discussion, draft, delta),
+            });
+            return this.finishTurnStream({ discussion, draft, content, latencyMs: Date.now() - startedAt, signal });
           } catch (error) {
-            if (signal.aborted) return { model, content: "", error: "This operation was aborted" };
-            return { model, content: "", error: compactError(error), latencyMs: Date.now() - startedAt };
+            if (this.isStopped(discussion.id, signal)) return null;
+            return this.finishTurnStream({
+              discussion,
+              draft,
+              content: "",
+              error: compactError(error),
+              latencyMs: Date.now() - startedAt,
+              signal,
+            });
           }
         }),
       );
-    } else {
-      try {
-        rows = await this.meshGateway.compareInitial({
-          models: discussion.models,
-          messages:
-            discussion.mode === "regular"
-              ? buildRegularRoundZeroMessages({
-                  question: discussion.question,
-                  context: discussion.context,
-                  model: "each selected model",
-                })
-              : buildRoundZeroMessages({
-                  question: discussion.question,
-                  context: discussion.context,
-                  alias: "independent participant",
-                }),
-          mode: discussion.mode,
-          signal,
-        });
-      } catch (error) {
-        if (signal.aborted) return;
-        rows = discussion.models.map((model) => ({ model, content: "", error: compactError(error) }));
-      }
     }
 
-    await Promise.all(
-      rows.map((row, index) => {
-        if (signal.aborted) return null;
-        return this.recordTurn({
-          discussionId: discussion.id,
-          model: row.model,
-          alias: ALIASES[index] ?? `Model ${index + 1}`,
-          round: 0,
-          phase: "independent",
-          content: row.content,
-          error: row.error,
-          latencyMs: row.latencyMs ?? Date.now() - startedAt,
-          mode: discussion.mode,
-          signal,
-        });
+    const draftsByModel = new Map(discussion.models.map((model, index) => [
+      model,
+      this.startTurnStream({
+        discussion,
+        model,
+        alias: ALIASES[index] ?? `Model ${index + 1}`,
+        round: 0,
+        phase: "independent",
       }),
-    );
+    ]));
+    let rows;
+    try {
+      const compare = this.meshGateway.compareInitialStream?.bind(this.meshGateway) ?? this.meshGateway.compareInitial.bind(this.meshGateway);
+      rows = await compare({
+        models: discussion.models,
+        messages:
+          discussion.mode === "regular"
+            ? buildRegularRoundZeroMessages({
+                question: discussion.question,
+                context: discussion.context,
+                model: "each selected model",
+              })
+            : buildRoundZeroMessages({
+                question: discussion.question,
+                context: discussion.context,
+                alias: "independent participant",
+              }),
+        mode: discussion.mode,
+        signal,
+        onDelta: (model, delta) => this.appendTurnDelta(discussion, draftsByModel.get(model), delta),
+      });
+    } catch (error) {
+      if (this.isStopped(discussion.id, signal)) return [];
+      rows = discussion.models.map((model) => ({ model, content: "", error: compactError(error) }));
+    }
+
+    return Promise.all(rows.map((row) => this.finishTurnStream({
+      discussion,
+      draft: draftsByModel.get(row.model),
+      content: row.content,
+      error: row.error,
+      latencyMs: row.latencyMs ?? Date.now() - startedAt,
+      signal,
+    })));
   }
 
   async runCritiqueRound(discussion, round, signal) {
     const allTurns = await this.store.listTurns(discussion.id);
     const completedTurns = allTurns.filter((turn) => turn.status === "completed");
 
-    await Promise.all(
+    return Promise.all(
       discussion.models.map(async (model, index) => {
         const alias = ALIASES[index] ?? `Model ${index + 1}`;
         const startedAt = Date.now();
+        const phase = discussion.mode === "regular" ? "debate" : "critique";
+        const draft = this.startTurnStream({ discussion, model, alias, round, phase });
         const messages =
           discussion.mode === "regular"
             ? buildRegularDebateMessages({
@@ -288,32 +376,25 @@ export class DiscussionOrchestrator {
             model,
             messages,
             round,
-            phase: discussion.mode === "regular" ? "debate" : "critique",
+            phase,
             signal,
+            onDelta: (delta) => this.appendTurnDelta(discussion, draft, delta),
           });
-          await this.recordTurn({
-            discussionId: discussion.id,
-            model,
-            alias,
-            round,
-            phase: discussion.mode === "regular" ? "debate" : "critique",
+          return await this.finishTurnStream({
+            discussion,
+            draft,
             content,
             latencyMs: Date.now() - startedAt,
-            mode: discussion.mode,
             signal,
           });
         } catch (error) {
-          if (signal.aborted) return;
-          await this.recordTurn({
-            discussionId: discussion.id,
-            model,
-            alias,
-            round,
-            phase: discussion.mode === "regular" ? "debate" : "critique",
+          if (this.isStopped(discussion.id, signal)) return null;
+          return await this.finishTurnStream({
+            discussion,
+            draft,
             content: "",
             error: compactError(error),
             latencyMs: Date.now() - startedAt,
-            mode: discussion.mode,
             signal,
           });
         }
@@ -321,23 +402,28 @@ export class DiscussionOrchestrator {
     );
   }
 
-  async recordTurn({ discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal }) {
-    if (signal?.aborted) return null;
+  async recordTurn({ id = randomUUID(), discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal, status }) {
+    if (this.isStopped(discussionId, signal)) return null;
+    const refrained = !error && round > 0 && isRefrainResponse(content);
     const payload = error
       ? {}
+      : refrained
+        ? mode === "regular"
+          ? regularTurnPayloadSchema.parse({ text: "", refrained: true })
+          : turnPayloadSchema.parse({ refrained: true })
       : mode === "regular"
         ? regularTurnPayloadSchema.parse({ text: content })
         : parseAuditablePayload(content, model, round);
 
     const turn = {
-      id: randomUUID(),
+      id,
       discussionId,
       model,
       alias,
       round,
       phase,
-      status: error ? "failed" : "completed",
-      content,
+      status: status ?? (error ? "failed" : "completed"),
+      content: refrained ? "" : content,
       payload,
       latencyMs,
       error: error ?? null,
@@ -349,29 +435,145 @@ export class DiscussionOrchestrator {
     return turn;
   }
 
-  async completeParticipant({ discussion, model, messages, round, phase, signal }) {
+  async completeParticipant({ discussion, model, messages, round, phase, signal, onDelta }) {
     if (discussion.tools?.internet) {
-      return this.toolCallingService.complete({
+      return this.toolCallingService.stream({
         model,
         messages,
         mode: discussion.mode,
         signal,
         onToolEvent: this.createToolEventHandler(discussion, { model, round, phase }),
+        onDelta,
       });
     }
     return discussion.mode === "regular"
-      ? this.meshGateway.completeText({ model, messages, mode: discussion.mode, signal })
-      : this.meshGateway.completeJson({ model, messages, mode: discussion.mode, signal });
+      ? (this.meshGateway.streamText?.bind(this.meshGateway) ?? this.meshGateway.completeText.bind(this.meshGateway))({ model, messages, mode: discussion.mode, signal, onDelta })
+      : (this.meshGateway.streamJson?.bind(this.meshGateway) ?? this.meshGateway.completeJson.bind(this.meshGateway))({ model, messages, mode: discussion.mode, signal, onDelta });
+  }
+
+  startTurnStream({ discussion, model, alias, round, phase }) {
+    const draft = {
+      id: randomUUID(),
+      discussionId: discussion.id,
+      model,
+      alias,
+      round,
+      phase,
+      mode: discussion.mode,
+      rawContent: "",
+      visibleContent: "",
+      status: "streaming",
+      startedAt: new Date().toISOString(),
+    };
+    const streams = this.activeTurnStreams.get(discussion.id) ?? new Map();
+    streams.set(draft.id, draft);
+    this.activeTurnStreams.set(discussion.id, streams);
+    this.publishEvent(discussion.id, "turn_started", { turn: publicLiveTurn(draft) });
+    return draft;
+  }
+
+  appendTurnDelta(discussion, draft, delta) {
+    if (!draft || !delta || this.isStopped(discussion.id)) return;
+    draft.rawContent += delta;
+    if (discussion.mode !== "regular") return;
+    const nextVisible = refrainSafeContent(draft.rawContent);
+    const visibleDelta = nextVisible.slice(draft.visibleContent.length);
+    draft.visibleContent = nextVisible;
+    if (visibleDelta) this.publishEvent(discussion.id, "turn_delta", { turnId: draft.id, delta: visibleDelta });
+  }
+
+  async finishTurnStream({ discussion, draft, content, error, latencyMs, signal }) {
+    if (!draft || this.isStopped(discussion.id, signal)) return null;
+    this.activeTurnStreams.get(discussion.id)?.delete(draft.id);
+    return this.recordTurn({
+      id: draft.id,
+      discussionId: discussion.id,
+      model: draft.model,
+      alias: draft.alias,
+      round: draft.round,
+      phase: draft.phase,
+      content: content ?? draft.rawContent,
+      error,
+      latencyMs,
+      mode: discussion.mode,
+      signal,
+    });
+  }
+
+  startBriefStream(discussion) {
+    const draft = { discussionId: discussion.id, mode: discussion.mode, content: "", status: "streaming" };
+    this.activeBriefStreams.set(discussion.id, draft);
+    this.publishEvent(discussion.id, "brief_started", { brief: { ...draft } });
+    return draft;
+  }
+
+  appendBriefDelta(discussion, draft, delta) {
+    if (!delta || this.isStopped(discussion.id)) return;
+    draft.content += delta;
+    if (discussion.mode === "regular") {
+      this.publishEvent(discussion.id, "brief_delta", { delta });
+    }
+  }
+
+  async persistStoppedStreams(discussion) {
+    const streams = this.activeTurnStreams.get(discussion.id);
+    if (discussion.mode === "regular" && streams) {
+      for (const draft of streams.values()) {
+        const content = refrainSafeContent(draft.rawContent);
+        if (!content.trim()) continue;
+        const turn = {
+          id: draft.id,
+          discussionId: discussion.id,
+          model: draft.model,
+          alias: draft.alias,
+          round: draft.round,
+          phase: draft.phase,
+          status: "stopped",
+          content,
+          payload: regularTurnPayloadSchema.parse({ text: content }),
+          latencyMs: Date.now() - new Date(draft.startedAt).getTime(),
+          error: null,
+          createdAt: draft.startedAt,
+        };
+        await this.store.addTurn(turn);
+        await this.store.addEvent(discussion.id, "turn_completed", { turn });
+      }
+    }
+    this.activeTurnStreams.delete(discussion.id);
+
+    const briefDraft = this.activeBriefStreams.get(discussion.id);
+    if (discussion.mode === "regular" && briefDraft?.content.trim()) {
+      const briefPayload = stoppedBrief(briefDraft.content);
+      const brief = await this.store.saveBrief(discussion.id, "stopped", briefPayload);
+      await this.store.addEvent(discussion.id, "brief_completed", { brief });
+    }
+    this.activeBriefStreams.delete(discussion.id);
+  }
+
+  publishEvent(discussionId, type, payload) {
+    return this.store.publishEvent?.(discussionId, type, payload) ?? null;
+  }
+
+  cleanupStoppedRun(discussionId) {
+    if (!this.settledStoppedRuns.has(discussionId)) return;
+    if (this.activeTurnStreams.has(discussionId) || this.activeBriefStreams.has(discussionId)) return;
+    this.settledStoppedRuns.delete(discussionId);
+    this.stoppedDiscussionIds.delete(discussionId);
   }
 
   createToolEventHandler(discussion, context) {
-    return (type, payload) => this.store.addEvent(discussion.id, type, { ...context, ...payload });
+    return (type, payload) => {
+      if (this.isStopped(discussion.id)) return null;
+      return this.store.addEvent(discussion.id, type, { ...context, ...payload });
+    };
   }
 
   async failDiscussion(discussionId, error) {
+    if (this.stoppedDiscussionIds.has(discussionId)) return;
     const message = compactError(error);
+    const discussion = await this.store.getDiscussion(discussionId);
+    if (!discussion) return;
     if (message === "This operation was aborted" || message === "The operation was aborted") {
-      const discussion = await this.store.getDiscussion(discussionId);
       if (discussion?.status !== "cancelled") {
         await this.store.updateDiscussion(discussionId, { status: "cancelled" });
         await this.store.addEvent(discussionId, "discussion_cancelled", {});
@@ -406,8 +608,12 @@ export class DiscussionOrchestrator {
     });
   }
 
-  throwIfAborted(signal) {
-    if (signal.aborted) {
+  isStopped(discussionId, signal) {
+    return Boolean(signal?.aborted || this.stoppedDiscussionIds.has(discussionId));
+  }
+
+  throwIfStopped(discussionId, signal) {
+    if (this.isStopped(discussionId, signal)) {
       throw new Error("This operation was aborted");
     }
   }
@@ -426,4 +632,54 @@ function parseAuditablePayload(content, model, round) {
     ...parsed,
     claims: prefixClaimIds(parsed.claims ?? [], model, round),
   });
+}
+
+function isSpokenTurn(turn) {
+  return turn.status === "completed" && !turn.payload?.refrained;
+}
+
+function didAllAgentsRefrain(turns, modelCount) {
+  return turns.length === modelCount && turns.every((turn) => turn?.status === "completed" && turn.payload?.refrained);
+}
+
+function annotateEarlyCompletion(brief, completionReason, endedAtRound) {
+  if (completionReason !== "all_agents_refrained") return brief;
+  const note = `Debate ended early in round ${endedAtRound} because every agent refrained from speaking.`;
+  return { ...brief, outcome: [note, brief.outcome].filter(Boolean).join("\n\n") };
+}
+
+function publicLiveTurn(draft) {
+  return {
+    id: draft.id,
+    discussionId: draft.discussionId,
+    model: draft.model,
+    alias: draft.alias,
+    round: draft.round,
+    phase: draft.phase,
+    status: "streaming",
+    content: draft.mode === "regular" ? draft.visibleContent : "",
+    payload: {},
+    latencyMs: null,
+    error: null,
+    createdAt: draft.startedAt,
+  };
+}
+
+function refrainSafeContent(content) {
+  const candidate = content.trim().toUpperCase();
+  if (REFRAIN_TOKEN.startsWith(candidate)) return "";
+  return content;
+}
+
+function stoppedBrief(outcome) {
+  return {
+    outcome,
+    agreements: [],
+    disagreements: [],
+    tradeOffs: [],
+    assumptions: [],
+    unresolvedQuestions: [],
+    opinionChanges: [],
+    invalidItems: [],
+  };
 }

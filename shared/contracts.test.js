@@ -4,7 +4,9 @@ import {
   createDiscussionSchema,
   createExchangeSchema,
   listConversationsQuerySchema,
+  regularTurnPayloadSchema,
   startConversationSchema,
+  turnPayloadSchema,
 } from "./contracts.js";
 
 const basePayload = {
@@ -91,5 +93,17 @@ describe("conversation history query contract", () => {
     expect(listConversationsQuerySchema.parse({ ignored: "value" })).toEqual({
       limit: CONVERSATION_HISTORY_LIMITS.default,
     });
+  });
+});
+
+describe("turn payload contracts", () => {
+  it("defaults existing spoken turns to not refrained", () => {
+    expect(regularTurnPayloadSchema.parse({ text: "Keep debating." })).toEqual({ text: "Keep debating.", refrained: false });
+    expect(turnPayloadSchema.parse({ position: "Keep debating." }).refrained).toBe(false);
+  });
+
+  it("accepts explicit refrain turns in both modes", () => {
+    expect(regularTurnPayloadSchema.parse({ text: "", refrained: true }).refrained).toBe(true);
+    expect(turnPayloadSchema.parse({ refrained: true }).refrained).toBe(true);
   });
 });

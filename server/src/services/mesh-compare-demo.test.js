@@ -39,7 +39,51 @@ describe("Mesh Compare diagnostic transport", () => {
 
     await expect(gateway.completeText({ model: "model-a", messages: [] })).rejects.toThrow("compare failed");
   });
+
+  it("streams Chat Completion text deltas", async () => {
+    const client = createClient();
+    client.chat.completions.create.mockImplementation(() => streamOf(
+      { choices: [{ delta: { content: "Hello " } }] },
+      { choices: [{ delta: { content: "world" } }] },
+    ));
+    const gateway = new MeshGateway({ fake: false, compareOnly: false, client });
+    const deltas = [];
+
+    await expect(gateway.streamText({
+      model: "model-a",
+      messages: [],
+      onDelta: (delta) => deltas.push(delta),
+    })).resolves.toBe("Hello world");
+    expect(deltas).toEqual(["Hello ", "world"]);
+  });
+
+  it("normalizes interleaved Compare deltas by model", async () => {
+    const client = createClient();
+    client.compare.create.mockImplementation(() => streamOf(
+      { event: "delta", model_id: "model-a", data: "A1" },
+      { event: "delta", model_id: "model-b", data: "B1" },
+      { event: "delta", model_id: "model-a", data: "A2" },
+    ));
+    const gateway = new MeshGateway({ fake: false, client });
+    const deltas = [];
+
+    const rows = await gateway.compareInitialStream({
+      models: ["model-a", "model-b"],
+      messages: [],
+      onDelta: (model, delta) => deltas.push([model, delta]),
+    });
+
+    expect(rows.map(({ model, content }) => [model, content])).toEqual([
+      ["model-a", "A1A2"],
+      ["model-b", "B1"],
+    ]);
+    expect(deltas).toEqual([["model-a", "A1"], ["model-b", "B1"], ["model-a", "A2"]]);
+  });
 });
+
+async function* streamOf(...items) {
+  for (const item of items) yield item;
+}
 
 function createClient({ compareError = null } = {}) {
   return {

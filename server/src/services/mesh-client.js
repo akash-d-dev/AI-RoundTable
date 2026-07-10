@@ -37,6 +37,53 @@ export class MeshGateway {
     return normalizeCompareResult(result, models);
   }
 
+  async compareInitialStream({ models, messages, mode = "auditable", signal, onDelta }) {
+    if (this.fake) {
+      const rows = mode === "regular" ? fakeRegularInitialTurns(models) : fakeInitialTurns(models);
+      await emitFakeRows(rows, signal, onDelta);
+      return rows;
+    }
+
+    const startedAt = Date.now();
+    const contents = new Map(models.map((model) => [model, ""]));
+    const errors = new Map();
+    const streamOrResponse = this.client.compare.create(
+      {
+        models,
+        messages,
+        skip_comparison: true,
+        temperature: 0.35,
+        max_tokens: maxTokensForMode(mode),
+        stream: true,
+      },
+      { signal },
+    );
+
+    if (!streamOrResponse?.[Symbol.asyncIterator]) {
+      const rows = normalizeCompareResult(await streamOrResponse, models);
+      for (const row of rows) {
+        if (row.content) await onDelta?.(row.model, row.content);
+      }
+      return rows;
+    }
+
+    for await (const event of streamOrResponse) {
+      const normalized = normalizeCompareStreamEvent(event);
+      if (!normalized.model || !contents.has(normalized.model)) continue;
+      if (normalized.error) errors.set(normalized.model, normalized.error);
+      if (!normalized.delta) continue;
+      contents.set(normalized.model, `${contents.get(normalized.model)}${normalized.delta}`);
+      await onDelta?.(normalized.model, normalized.delta);
+    }
+
+    return models.map((model) => ({
+      model,
+      content: contents.get(model) ?? "",
+      error: errors.get(model) ?? (contents.get(model) ? null : `Mesh Compare returned no content for ${model}.`),
+      latencyMs: Date.now() - startedAt,
+    }));
+  }
+
   async completeJson({ model, messages, responseFormat, mode = "auditable", signal }) {
     if (this.fake) {
       return fakeCompletion(model, messages);
@@ -80,6 +127,50 @@ export class MeshGateway {
     return response.choices?.[0]?.message?.content ?? "";
   }
 
+  async streamText({ model, messages, responseFormat, mode = "regular", signal, onDelta }) {
+    if (this.fake) {
+      const content = mode === "regular" ? fakeRegularCompletion(model, messages) : fakeCompletion(model, messages);
+      await emitFakeText(content, signal, onDelta);
+      return content;
+    }
+    if (this.compareOnly) {
+      const [row] = await this.compareInitialStream({
+        models: [model],
+        messages,
+        mode,
+        signal,
+        onDelta: (_model, delta) => onDelta?.(delta),
+      });
+      if (row?.error) throw new Error(row.error);
+      if (!row?.content) throw new Error(`Mesh Compare returned no content for ${model}.`);
+      return row.content;
+    }
+
+    let content = "";
+    const stream = this.client.chat.completions.create(
+      {
+        model,
+        messages,
+        temperature: mode === "regular" ? 0.65 : 0.25,
+        max_tokens: maxTokensForMode(mode),
+        stream: true,
+        ...(responseFormat ? { response_format: responseFormat } : mode === "auditable" ? { response_format: { type: "json_object" } } : {}),
+      },
+      { signal },
+    );
+    for await (const chunk of stream) {
+      const delta = chunk.choices?.[0]?.delta?.content ?? "";
+      if (!delta) continue;
+      content += delta;
+      await onDelta?.(delta);
+    }
+    return content;
+  }
+
+  streamJson(options) {
+    return this.streamText({ ...options, mode: options.mode ?? "auditable" });
+  }
+
   async completeWithTools({ model, messages, tools, toolChoice, responseFormat, mode = "regular", signal }) {
     if (this.fake) {
       return {
@@ -111,6 +202,43 @@ export class MeshGateway {
       content: message?.content ?? "",
       toolCalls: message?.tool_calls ?? [],
     };
+  }
+
+  async streamWithTools({ model, messages, tools, toolChoice, responseFormat, mode = "regular", signal, onDelta }) {
+    if (this.fake) {
+      const content = mode === "regular" ? fakeRegularCompletion(model, messages) : fakeCompletion(model, messages);
+      await emitFakeText(content, signal, onDelta);
+      return { content, toolCalls: [] };
+    }
+    if (this.compareOnly) {
+      const content = await this.streamText({ model, messages, responseFormat, mode, signal, onDelta });
+      return { content, toolCalls: [] };
+    }
+
+    let content = "";
+    const toolCallParts = new Map();
+    const stream = this.client.chat.completions.create(
+      {
+        model,
+        messages,
+        temperature: mode === "regular" ? 0.65 : 0.25,
+        max_tokens: maxTokensForMode(mode),
+        stream: true,
+        ...(responseFormat ? { response_format: responseFormat } : mode === "auditable" ? { response_format: { type: "json_object" } } : {}),
+        tools,
+        tool_choice: toolChoice,
+      },
+      { signal },
+    );
+    for await (const chunk of stream) {
+      const delta = chunk.choices?.[0]?.delta ?? {};
+      if (delta.content) {
+        content += delta.content;
+        await onDelta?.(delta.content);
+      }
+      accumulateToolCalls(toolCallParts, delta.tool_calls ?? []);
+    }
+    return { content, toolCalls: [...toolCallParts.values()] };
   }
 
   async completeViaCompare({ model, messages, mode, signal }) {
@@ -145,6 +273,70 @@ function normalizeCompareResult(result, models) {
       latencyMs: row.latency_ms ?? row.latencyMs ?? null,
     };
   });
+}
+
+function normalizeCompareStreamEvent(event) {
+  const data = event?.data;
+  const nested = data && typeof data === "object" ? data : {};
+  const model = event?.model_id ?? event?.modelId ?? event?.model ?? nested.model_id ?? nested.modelId ?? nested.model;
+  const rawDelta = typeof data === "string"
+    ? data
+    : event?.delta ?? event?.content ?? nested.delta ?? nested.content ?? nested.text;
+  const rawError = event?.error ?? nested.error;
+  return {
+    model: typeof model === "string" ? model : "",
+    delta: typeof rawDelta === "string" ? rawDelta : "",
+    error: typeof rawError === "string" ? rawError : rawError?.message ?? null,
+  };
+}
+
+function accumulateToolCalls(parts, deltas) {
+  deltas.forEach((delta, position) => {
+    const index = delta.index ?? position;
+    const current = parts.get(index) ?? {
+      id: "",
+      type: "function",
+      function: { name: "", arguments: "" },
+    };
+    current.id += delta.id ?? "";
+    current.type = delta.type ?? current.type;
+    current.function.name += delta.function?.name ?? "";
+    current.function.arguments += delta.function?.arguments ?? "";
+    parts.set(index, current);
+  });
+}
+
+async function emitFakeRows(rows, signal, onDelta) {
+  const chunksByModel = new Map(rows.map((row) => [row.model, chunkText(row.content)]));
+  const chunkCount = Math.max(0, ...[...chunksByModel.values()].map((chunks) => chunks.length));
+  for (let index = 0; index < chunkCount; index += 1) {
+    throwIfAborted(signal);
+    await Promise.all(rows.map(async (row) => {
+      const delta = chunksByModel.get(row.model)?.[index];
+      if (delta) await onDelta?.(row.model, delta);
+    }));
+    await Promise.resolve();
+  }
+}
+
+async function emitFakeText(content, signal, onDelta) {
+  for (const delta of chunkText(content)) {
+    throwIfAborted(signal);
+    await onDelta?.(delta);
+    await Promise.resolve();
+  }
+}
+
+function chunkText(content) {
+  return content.match(/.{1,24}(?:\s+|$)/gs) ?? (content ? [content] : []);
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    const error = new Error("This operation was aborted");
+    error.name = "AbortError";
+    throw error;
+  }
 }
 
 function fakeInitialTurns(models) {

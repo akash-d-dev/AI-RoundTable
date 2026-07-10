@@ -24,7 +24,7 @@ export function buildExchangeContext({ baseContext, memory, exchanges }) {
 export function updateConversationMemory({ memory, discussion, turns, brief }) {
   const outcome = brief?.payload?.outcome;
   const fallback = turns
-    .filter((turn) => turn.status === "completed")
+    .filter(isSpokenTurn)
     .map((turn) => `${turn.model}: ${formatTurn(turn)}`)
     .filter(Boolean)
     .join("\n");
@@ -40,7 +40,7 @@ export function updateConversationMemory({ memory, discussion, turns, brief }) {
 function formatExchange(exchange) {
   const { discussion, turns } = exchange;
   const messages = turns
-    .filter((turn) => turn.status === "completed")
+    .filter(isSpokenTurn)
     .map((turn) => `${turn.model}: ${formatTurn(turn)}`)
     .filter(Boolean);
   return [`Exchange ${discussion.exchangeIndex}`, `User: ${discussion.question}`, ...messages].join("\n");
@@ -57,6 +57,10 @@ function formatTurn(turn) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+function isSpokenTurn(turn) {
+  return turn.status === "completed" && !turn.payload?.refrained;
 }
 
 function truncate(text, maxLength) {

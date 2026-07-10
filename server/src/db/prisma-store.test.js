@@ -38,6 +38,88 @@ describe("conversation history helpers", () => {
 });
 
 describe("PrismaStore conversation history", () => {
+  it("restores and updates early completion metadata", async () => {
+    const current = {
+      id: "discussion-1",
+      userId: null,
+      conversationId: null,
+      exchangeIndex: null,
+      question: "Continue?",
+      context: "",
+      mode: "regular",
+      models: ["model-a", "model-b"],
+      tools: { internet: false },
+      rounds: 4,
+      status: "running",
+      completionReason: null,
+      endedAtRound: null,
+      error: null,
+      createdAt: new Date("2026-07-10T00:00:00.000Z"),
+      updatedAt: new Date("2026-07-10T00:00:00.000Z"),
+      expiresAt: null,
+    };
+    const completed = {
+      ...current,
+      status: "completed",
+      completionReason: "all_agents_refrained",
+      endedAtRound: 2,
+    };
+    const prisma = {
+      discussion: {
+        findUnique: vi.fn().mockResolvedValue(current),
+        update: vi.fn().mockResolvedValue(completed),
+      },
+    };
+    const store = new PrismaStore(prisma);
+
+    const updated = await store.updateDiscussion("discussion-1", {
+      status: "completed",
+      completionReason: "all_agents_refrained",
+      endedAtRound: 2,
+    });
+
+    expect(prisma.discussion.update).toHaveBeenCalledWith({
+      where: { id: "discussion-1" },
+      data: {
+        status: "completed",
+        completionReason: "all_agents_refrained",
+        endedAtRound: 2,
+        error: null,
+      },
+    });
+    expect(updated).toMatchObject({ completionReason: "all_agents_refrained", endedAtRound: 2 });
+  });
+
+  it("updates only the selected user context mode", async () => {
+    const updatedAt = new Date("2026-06-01T00:00:00.000Z");
+    const prisma = {
+      user: {
+        update: vi.fn().mockResolvedValue({
+          id: "user-1",
+          email: "person@example.test",
+          displayName: "Person",
+          avatarUrl: null,
+          regularContext: "Regular profile",
+          auditableContext: "Audit profile",
+          createdAt: updatedAt,
+          updatedAt,
+        }),
+      },
+    };
+
+    const user = await new PrismaStore(prisma).updateUserContext("user-1", "regular", "Regular profile");
+
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: "user-1" },
+      data: { regularContext: "Regular profile" },
+    });
+    expect(user).toMatchObject({
+      id: "user-1",
+      regularContext: "Regular profile",
+      auditableContext: "Audit profile",
+    });
+  });
+
   it("returns owner-scoped, non-empty summaries with a stable next cursor", async () => {
     const rows = [
       conversationRow({

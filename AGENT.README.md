@@ -25,9 +25,10 @@ Regular prompts use real model names and previous prose. Auditable prompts retai
 - Editable shared context.
 - Mesh-hit estimate based on models, rounds, and organizer usage.
 - Continuous exchanges within a conversation, including prior model context.
-- Live progress through Server-Sent Events with polling fallback.
+- Token-level Regular response and summary streaming through Server-Sent Events with polling fallback.
+- Auditable responding indicators followed by atomic structured cards.
 - Per-round collapse controls and a mode-specific collapse-all control.
-- Auto-growing message composer, Enter-to-send, Shift+Enter newline, cancellation, and a 2,000-character input cap.
+- Auto-growing message composer, Enter-to-send, Shift+Enter newline, immediate Stop, and a 2,000-character input cap.
 - Markdown rendering for model responses.
 - Tools modal with mode-specific Internet access state.
 - Google OAuth popup login, profile display, and logout.
@@ -50,7 +51,7 @@ Regular prompts use real model names and previous prose. Auditable prompts retai
 - Mesh Chat Completions for later rounds and organizer output.
 - Optional Tavily-backed `internet_search` tool calling for signed-in runs.
 - Maximum two Internet searches per model completion.
-- Cancellation without aborted-turn error cards.
+- Persistent Stop semantics that retain the exchange, completed turns, and visible partial Regular turns without aborted-turn error cards.
 - Conversation continuation context with recent raw exchanges and bounded rolling memory.
 - Structured Auditable organizer output with citation/provenance validation.
 - Plain-language Regular organizer summary.
@@ -114,8 +115,8 @@ React ChatPage
   -> MemoryStore for guests OR PrismaStore for signed-in users
   -> DiscussionOrchestrator
   -> MeshGateway
-       -> Mesh Compare for independent round zero
-       -> Mesh Chat Completions for debate/critique/organizer
+       -> streaming Mesh Compare for independent round zero
+       -> streaming Mesh Chat Completions for debate/critique/organizer
        -> optional Tavily internet_search tool loop
   -> turns/events/brief
   -> SSE and snapshot refresh back to React
@@ -189,7 +190,7 @@ History rows contain `id`, `mode`, an 80-character title derived from the first 
 - `POST /api/discussions` — legacy standalone run.
 - `GET /api/discussions/:id` — discussion snapshot.
 - `GET /api/discussions/:id/events` — SSE stream.
-- `POST /api/discussions/:id/cancel` — cancel a running exchange.
+- `POST /api/discussions/:id/cancel` - stop and retain a running exchange.
 - `DELETE /api/discussions/:id` — delete a discussion.
 
 Important structured errors:
@@ -273,7 +274,8 @@ Use `CLIENT_IP_SOURCE=socket` locally and `CLIENT_IP_SOURCE=railway` on Railway.
 
 `npm run dev:demo` enables the bounded hackathon diagnostic mode.
 It uses real Mesh Compare requests for initial turns, later turns, and organizer completions.
-The mode is visibly labeled in the client, disables Internet tools, and may still create billable model usage.
+The mode is visibly labeled in the client and may still create billable model usage.
+Signed-in Internet access remains available through server-supplied search evidence because Compare does not expose the normal chat tool-call contract.
 Standard startup does not enable this behavior.
 
 ## Local Workflow

@@ -1,0 +1,291 @@
+import { describe, expect, it, vi } from "vitest";
+import { MemoryStore } from "../db/memory-store.js";
+import { DiscussionOrchestrator } from "./discussion-orchestrator.js";
+
+const MODELS = ["openai/gpt-4o-mini", "google/gemini-2.5-flash"];
+
+describe("DiscussionOrchestrator refrain flow", () => {
+  it("allows re-entry, then ends early when every regular participant refrains", async () => {
+    const store = new MemoryStore();
+    let organizerMessages;
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
+      completeText: vi.fn(async ({ model, messages }) => {
+        if (messages[0].content.includes("Write a short plain-language wrap-up")) {
+          organizerMessages = messages;
+          return "Spoken summary.";
+        }
+        const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
+        if (round === 1 && model === MODELS[0]) return " [[refrain]]\n";
+        if (round === 1) return "A useful round-one point.";
+        if (round === 2 && model === MODELS[0]) return "I am re-entering with new evidence.";
+        if (round === 2) return "Another useful point.";
+        return "[[REFRAIN]]";
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Which direction should we take?",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 4,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.discussion).toMatchObject({
+      status: "completed",
+      completionReason: "all_agents_refrained",
+      endedAtRound: 3,
+    });
+    expect(snapshot.turns).toHaveLength(8);
+    expect(snapshot.turns.filter((turn) => turn.payload.refrained)).toHaveLength(3);
+    expect(snapshot.turns.find((turn) => turn.model === MODELS[0] && turn.round === 2)?.content).toContain("re-entering");
+    expect(snapshot.turns.some((turn) => turn.round === 4)).toBe(false);
+    expect(snapshot.brief.payload.outcome).toBe(
+      "Debate ended early in round 3 because every agent refrained from speaking.\n\nSpoken summary.",
+    );
+    expect(organizerMessages[1].content).not.toContain("[[REFRAIN]]");
+    expect(organizerMessages[1].content).not.toContain("Refrained from speaking");
+    const roundTwoPrompt = gateway.completeText.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.model === MODELS[0] && input.messages[0].content.includes("round 2"));
+    expect(roundTwoPrompt.messages[1].content).toContain("[Refrained from speaking this round]");
+  });
+
+  it("does not treat a failed response as unanimous refrain", async () => {
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
+      completeText: vi.fn(async ({ model, messages }) => {
+        if (messages[0].content.includes("Write a short plain-language wrap-up")) return "Summary.";
+        const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
+        if (round === 1 && model === MODELS[1]) throw new Error("Model unavailable");
+        return "[[REFRAIN]]";
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Should this continue after one model fails?",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 2,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.discussion).toMatchObject({ completionReason: "all_agents_refrained", endedAtRound: 2 });
+    expect(snapshot.turns.find((turn) => turn.round === 1 && turn.model === MODELS[1])?.status).toBe("failed");
+    expect(snapshot.turns.filter((turn) => turn.round === 2 && turn.payload.refrained)).toHaveLength(2);
+  });
+
+  it("supports unanimous refrain in auditable mode", async () => {
+    const store = new MemoryStore();
+    const opening = JSON.stringify({ position: "Opening position", claims: [{ id: "c1", text: "Opening claim", confidence: "high" }] });
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
+      completeJson: vi.fn(async ({ messages }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          return JSON.stringify({
+            outcome: "Auditable summary.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+          });
+        }
+        return "[[REFRAIN]]";
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Can the audit room finish early?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 3,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.discussion).toMatchObject({ completionReason: "all_agents_refrained", endedAtRound: 1 });
+    expect(snapshot.turns.filter((turn) => turn.round === 1).every((turn) => turn.payload.refrained)).toBe(true);
+    expect(snapshot.brief.payload.outcome).toContain("Debate ended early in round 1");
+  });
+});
+
+describe("DiscussionOrchestrator cancellation", () => {
+  it("retains the stopped exchange and ignores a late provider response", async () => {
+    let resolveInitial;
+    const initialResponse = new Promise((resolve) => {
+      resolveInitial = resolve;
+    });
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitial: vi.fn(() => initialResponse),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+    const conversation = await orchestrator.createConversation({ mode: "regular", context: "", userId: "user-1" });
+    const discussion = await orchestrator.createExchange({
+      conversationId: conversation.id,
+      question: "Can this be cancelled immediately?",
+      context: "",
+      models: MODELS,
+      rounds: 2,
+    });
+    await waitForStatus(store, discussion.id, "running");
+
+    await orchestrator.cancel(discussion.id);
+
+    expect(await store.getDiscussion(discussion.id)).toMatchObject({ status: "cancelled", completionReason: "user_stopped" });
+    expect(await store.listTurns(discussion.id)).toEqual([]);
+    expect((await store.listEvents(discussion.id)).some((event) => event.type === "discussion_cancelled")).toBe(true);
+    expect(await store.getBrief(discussion.id)).toBeNull();
+    expect(await store.getConversation(conversation.id)).toMatchObject({ id: conversation.id });
+
+    resolveInitial(MODELS.map((model) => ({ model, content: `Late response from ${model}` })));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(await store.getDiscussion(discussion.id)).toMatchObject({ status: "cancelled" });
+    expect(await store.listTurns(discussion.id)).toEqual([]);
+    expect((await store.listEvents(discussion.id)).filter((event) => event.type === "turn_completed")).toEqual([]);
+    expect(await store.getBrief(discussion.id)).toBeNull();
+  });
+
+  it("persists visible partial Regular text and excludes it from the next exchange context", async () => {
+    let releaseInitial;
+    let markDeltaSeen;
+    const deltaSeen = new Promise((resolve) => {
+      markDeltaSeen = resolve;
+    });
+    const initialBlocked = new Promise((resolve) => {
+      releaseInitial = resolve;
+    });
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitialStream: vi.fn(async ({ models, onDelta }) => {
+        await onDelta(models[0], "Visible partial answer");
+        markDeltaSeen();
+        await initialBlocked;
+        return models.map((model) => ({ model, content: `Late complete answer from ${model}` }));
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+    const conversation = await orchestrator.createConversation({ mode: "regular", context: "", userId: "user-1" });
+    const discussion = await orchestrator.createExchange({
+      conversationId: conversation.id,
+      question: "First stopped question",
+      context: "",
+      models: MODELS,
+      rounds: 2,
+    });
+    await deltaSeen;
+
+    expect(orchestrator.liveSnapshot(discussion.id).turns).toEqual([
+      expect.objectContaining({ model: MODELS[0], status: "streaming", content: "Visible partial answer" }),
+      expect.objectContaining({ model: MODELS[1], status: "streaming", content: "" }),
+    ]);
+
+    const result = await orchestrator.cancel(discussion.id);
+
+    expect(result.snapshot.discussion.status).toBe("cancelled");
+    expect(result.snapshot.turns).toHaveLength(1);
+    expect(result.snapshot.turns[0]).toMatchObject({
+      model: MODELS[0],
+      status: "stopped",
+      content: "Visible partial answer",
+    });
+
+    const next = await orchestrator.createExchange({
+      conversationId: conversation.id,
+      question: "Continue from what was completed",
+      context: "",
+      models: MODELS,
+      rounds: 1,
+    });
+    expect(next.context).toContain("User: First stopped question");
+    expect(next.context).not.toContain("Visible partial answer");
+
+    await orchestrator.cancel(next.id);
+    releaseInitial();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await store.listTurns(discussion.id)).filter((turn) => turn.status === "completed")).toEqual([]);
+  });
+
+  it("keeps three completed rounds and skips round four plus summary after Stop", async () => {
+    let releaseRoundFour;
+    const roundFourBlocked = new Promise((resolve) => {
+      releaseRoundFour = resolve;
+    });
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitialStream: vi.fn(async ({ models, onDelta }) => {
+        for (const model of models) await onDelta(model, `Opening ${model}`);
+        return models.map((model) => ({ model, content: `Opening ${model}` }));
+      }),
+      streamText: vi.fn(async ({ model, messages, onDelta }) => {
+        if (messages[0].content.includes("Write a short plain-language wrap-up")) {
+          throw new Error("Organizer must not start after Stop");
+        }
+        const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
+        if (round === 4) {
+          await roundFourBlocked;
+          return `Late round four from ${model}`;
+        }
+        const content = `Round ${round} from ${model}`;
+        await onDelta(content);
+        return content;
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+    const discussion = await orchestrator.create({
+      question: "Stop after three rounds",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 4,
+    });
+    await waitFor(async () => orchestrator.liveSnapshot(discussion.id).turns.every((turn) => turn.round === 4)
+      && orchestrator.liveSnapshot(discussion.id).turns.length === MODELS.length);
+
+    const result = await orchestrator.cancel(discussion.id);
+
+    expect(result.snapshot.discussion).toMatchObject({ status: "cancelled", endedAtRound: 3 });
+    expect(result.snapshot.turns).toHaveLength(8);
+    expect(result.snapshot.turns.some((turn) => turn.round === 4)).toBe(false);
+    expect(result.snapshot.brief).toBeNull();
+
+    releaseRoundFour();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await store.listTurns(discussion.id)).some((turn) => turn.round === 4)).toBe(false);
+  });
+});
+
+async function waitForTerminalSnapshot(store, discussionId) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const snapshot = await store.snapshot(discussionId);
+    if (["completed", "failed", "cancelled"].includes(snapshot.discussion.status)) return snapshot;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("Discussion did not reach a terminal state.");
+}
+
+async function waitForStatus(store, discussionId, status) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if ((await store.getDiscussion(discussionId))?.status === status) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`Discussion did not reach ${status}.`);
+}
+
+async function waitFor(predicate) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("Condition was not reached.");
+}

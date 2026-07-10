@@ -11,6 +11,7 @@ export function TopSettingsBar({
   onRoundsChange,
   context,
   onContextChange,
+  isContextSaving,
   isLocked,
   user,
   authStatus,
@@ -90,7 +91,13 @@ export function TopSettingsBar({
           ) : null}
 
           <details className="relative">
-            <summary className="cursor-pointer list-none rounded-full px-2.5 py-[5px] font-semibold text-slate-500 hover:bg-slate-100">+ context</summary>
+            <summary
+              aria-busy={isContextSaving}
+              className="flex cursor-pointer list-none items-center gap-1.5 rounded-full px-2.5 py-[5px] font-semibold text-slate-500 hover:bg-slate-100"
+            >
+              {isContextSaving ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" /> : null}
+              <span>+ context</span>
+            </summary>
             <div className="absolute right-0 top-full z-30 mt-2 w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
               <textarea
                 className="focus-ring min-h-24 w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-base text-slate-800"

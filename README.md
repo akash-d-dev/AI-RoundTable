@@ -23,15 +23,16 @@ Each brief item must cite real turn IDs, and the backend rejects unsupported org
 - Mesh Compare API for independent round-zero fan-out.
 - Mode-aware Mesh Chat Completions for free-form debates or structured critiques and synthesis.
 - Optional Internet search through Tavily when enabled from the Tools picker.
-- Server-Sent Events for live progress and reconnect recovery.
+- Token-level Server-Sent Events for Regular responses, Compare fan-out, and summaries, with reconnect recovery.
 - Session-only in-memory chats that are discarded on page refresh or server restart until login is available.
-- Cancellation, partial model failures, prompt size caps, model caps, round caps, and rate limits.
+- Persistent Stop behavior that retains user messages, completed turns, and visible partial Regular responses.
+- Partial model failures, prompt size caps, model caps, round caps, and rate limits.
 
 ## Mesh Call Paths
 
 All inference routes through `server/src/services/mesh-client.js`.
-Round zero calls `client.compare.create()` with `skip_comparison: true`.
-Later rounds call `client.chat.completions.create()`.
+Round zero streams `client.compare.create()` with `skip_comparison: true`.
+Later rounds and the organizer stream `client.chat.completions.create()`.
 Regular uses plain text throughout.
 Auditable uses JSON turn payloads and a structured organizer response.
 No Mesh key is ever sent to the browser.
@@ -149,7 +150,8 @@ LIVE_MESH_SMOKE=true npm run smoke:mesh
 Use this mode only to reproduce and document the Mesh Compare billing discrepancy.
 It routes initial turns, later turns, and organizer completions through `POST /v1/chat/compare`.
 The responses are real model responses and Mesh may still bill every underlying model call.
-Internet tools are disabled because Compare does not support the chat tool-call contract.
+Internet access remains available for signed-in users.
+Because Compare does not support the chat tool-call contract, the server fetches bounded search results and supplies them to each Compare completion as evidence context.
 Auditable responses rely on prompt-enforced JSON because Compare does not expose the normal structured-output contract used by Chat Completions.
 Do not combine this mode with `MESH_FAKE=true`.
 

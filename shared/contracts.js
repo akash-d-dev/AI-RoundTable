@@ -89,6 +89,11 @@ export const createConversationSchema = z.object({
   context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
 });
 
+export const userContextSchema = z.object({
+  mode: discussionModeSchema,
+  context: z.string().trim().max(PROMPT_LIMITS.context),
+});
+
 export const createExchangeSchema = createDiscussionSchema.pick({
   question: true,
   context: true,
@@ -113,6 +118,7 @@ export const listConversationsQuerySchema = z.object({
 });
 
 export const turnPayloadSchema = z.object({
+  refrained: z.boolean().default(false),
   position: z.string().default(""),
   claims: z
     .array(
@@ -137,7 +143,10 @@ export const turnPayloadSchema = z.object({
 
 export const regularTurnPayloadSchema = z.object({
   text: z.string(),
+  refrained: z.boolean().default(false),
 });
+
+export const discussionCompletionReasonSchema = z.enum(["round_limit_reached", "all_agents_refrained", "user_stopped"]);
 
 export const briefItemSchema = z.object({
   title: z.string().min(1),

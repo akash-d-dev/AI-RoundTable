@@ -18,6 +18,8 @@ model Discussion {
   tools         Json          @default("{\"internet\":false}")
   rounds        Int
   status        String
+  completionReason String?       @map("completion_reason")
+  endedAtRound     Int?          @map("ended_at_round")
   error         String?
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
@@ -55,12 +57,14 @@ model Conversation {
 
 model User {
   // The Google OpenID Connect subject is stable and is the account's primary key.
-  id           String        @id
-  email        String
-  displayName  String?       @map("display_name")
-  avatarUrl    String?       @map("avatar_url")
-  createdAt    DateTime      @default(now()) @map("created_at")
-  updatedAt    DateTime      @updatedAt @map("updated_at")
+  id               String        @id
+  email            String
+  displayName      String?       @map("display_name")
+  avatarUrl        String?       @map("avatar_url")
+  regularContext   String        @default("") @map("regular_context")
+  auditableContext String        @default("") @map("auditable_context")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
 
   sessions      AuthSession[]
   conversations Conversation[]

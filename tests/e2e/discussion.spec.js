@@ -25,7 +25,8 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await expect(page.getByRole("button", { name: "Log in to enable" })).toBeVisible();
 });
 
-test("Compare diagnostic startup is clearly labeled and disables Internet tools", async ({ page }) => {
+test("Compare diagnostic startup is clearly labeled and keeps Internet tools available to signed-in users", async ({ page }) => {
+  await mockSignedInApis(page, []);
   await page.route("**/api/models", (route) => route.fulfill({
     json: {
       executionMode: "compare-demo",
@@ -40,8 +41,10 @@ test("Compare diagnostic startup is clearly labeled and disables Internet tools"
 
   await expect(page.getByText("Compare demo · billable")).toBeVisible();
   await page.getByRole("button", { name: "Open tools" }).click();
-  await expect(page.getByText("Unavailable while Compare diagnostic mode is active.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Log in to enable" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Internet access" })).toBeEnabled();
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("switch", { name: "Internet access" }).click();
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
 });
 
 test("guest can create a regular free debate with the atomic first-send flow", async ({ page }) => {
@@ -52,6 +55,7 @@ test("guest can create a regular free debate with the atomic first-send flow", a
     }
   });
   await page.goto("/");
+  await expect(page.getByText("10/10 free hits left")).toBeVisible();
   await page.getByPlaceholder("Ask the council...").fill("Hi");
   await page.getByPlaceholder("Ask the council...").press("Enter");
 
@@ -65,6 +69,7 @@ test("guest can create a regular free debate with the atomic first-send flow", a
 
 test("a guest follow-up stays in memory and refresh clears it", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByText("10/10 free hits left")).toBeVisible();
   await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
   await page.getByRole("button", { name: "GPT Mini" }).click();
   await page.getByPlaceholder("Ask the council...").fill("What is the strongest MVP direction?");
@@ -86,8 +91,157 @@ test("a guest follow-up stays in memory and refresh clears it", async ({ page })
   await expect(page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).resolves.toEqual({ local: 0, session: 0 });
 });
 
+test("Stop freezes a running exchange before the server responds", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  let releaseCancel;
+  let markCancelReceived;
+  const cancelReceived = new Promise((resolve) => {
+    markCancelReceived = resolve;
+  });
+  const runningConversation = {
+    conversation: { id: "conversation-running", mode: "regular", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "discussion-running",
+        question: "Cancel this slow debate",
+        status: "running",
+        rounds: 2,
+        models: ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
+        tools: { internet: false },
+      },
+      turns: [],
+      brief: null,
+    }],
+  };
+  await page.route("**/api/conversations/start", (route) => route.fulfill({
+    status: 201,
+    json: {
+      discussion: { id: "discussion-running" },
+      conversation: runningConversation,
+      quota: null,
+    },
+  }));
+  await page.route("**/api/conversations/conversation-running", (route) => route.fulfill({ json: runningConversation }));
+  const liveTurn = {
+    id: "turn-streaming",
+    discussionId: "discussion-running",
+    model: "openai/gpt-4o-mini",
+    alias: "Atlas",
+    round: 0,
+    phase: "independent",
+    status: "streaming",
+    content: "",
+    payload: {},
+    latencyMs: null,
+    error: null,
+    createdAt: "2026-07-10T10:00:00.000Z",
+  };
+  await page.route("**/api/discussions/discussion-running/events", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: [
+      `event: turn_started\ndata: ${JSON.stringify({ turn: liveTurn })}\n\n`,
+      `event: turn_delta\ndata: ${JSON.stringify({ turnId: liveTurn.id, delta: "Partial " })}\n\n`,
+      `event: turn_delta\ndata: ${JSON.stringify({ turnId: liveTurn.id, delta: "model response" })}\n\n`,
+    ].join(""),
+  }));
+  await page.route(/\/api\/discussions\/[^/]+\/cancel$/, async (route) => {
+    markCancelReceived();
+    await new Promise((resolve) => {
+      releaseCancel = resolve;
+    });
+    runningConversation.exchanges[0].discussion = {
+      ...runningConversation.exchanges[0].discussion,
+      status: "cancelled",
+      completionReason: "user_stopped",
+    };
+    runningConversation.exchanges[0].turns = [{
+      ...liveTurn,
+      status: "stopped",
+      content: "Partial model response",
+      payload: { text: "Partial model response", refrained: false },
+      latencyMs: 25,
+    }];
+    await route.fulfill({
+      json: {
+        ok: true,
+        snapshot: { discussion: runningConversation.exchanges[0].discussion, turns: [], brief: null },
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByPlaceholder("Ask the council...").fill("Cancel this slow debate");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.getByText("Partial model response")).toBeVisible();
+
+  await page.getByRole("button", { name: "Stop" }).evaluate((button) => button.click());
+  await cancelReceived;
+
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  await expect(page.getByText("Cancel this slow debate")).toBeVisible();
+  await expect(page.getByText("Partial model response")).toBeVisible();
+  await expect(page.getByText("stopped", { exact: true })).toBeVisible();
+  await expect(page.getByText("Generation stopped")).toBeVisible();
+
+  const cancelResponse = page.waitForResponse(/\/api\/discussions\/[^/]+\/cancel$/);
+  releaseCancel();
+  await cancelResponse;
+  await expect(page.getByText("Partial model response")).toBeVisible();
+  await expect(page.getByText("Generation stopped")).toBeVisible();
+});
+
+test("Auditable streaming shows progress without exposing partial JSON", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const conversation = {
+    conversation: { id: "audit-stream", mode: "auditable", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "audit-discussion",
+        question: "Stream a structured answer",
+        status: "running",
+        rounds: 1,
+        models: ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
+        tools: { internet: false },
+      },
+      turns: [],
+      brief: null,
+    }],
+  };
+  await page.route("**/api/conversations/start", (route) => route.fulfill({
+    status: 201,
+    json: { discussion: { id: "audit-discussion" }, conversation, quota: null },
+  }));
+  await page.route("**/api/conversations/audit-stream", (route) => route.fulfill({ json: conversation }));
+  await page.route("**/api/discussions/audit-discussion/events", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: `event: turn_started\ndata: ${JSON.stringify({
+      turn: {
+        id: "audit-turn",
+        discussionId: "audit-discussion",
+        model: "openai/gpt-4o-mini",
+        alias: "Atlas",
+        round: 0,
+        phase: "independent",
+        status: "streaming",
+        content: '{"position":"hidden partial',
+        payload: {},
+        createdAt: "2026-07-10T10:00:00.000Z",
+      },
+    })}\n\n`,
+  }));
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
+  await page.getByRole("button", { name: "auditable", exact: true }).click();
+  await page.getByPlaceholder("Ask the council...").fill("Stream a structured answer");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+
+  await expect(page.getByText("Structuring response...")).toBeVisible();
+  await expect(page.getByText("hidden partial", { exact: false })).toHaveCount(0);
+});
+
 test("round collapsing remains in memory for the Regular workspace", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByText("10/10 free hits left")).toBeVisible();
   await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
   await page.getByPlaceholder("Ask the council...").fill("Show me a collapse test.");
   await page.getByRole("button", { name: "Send" }).click();
@@ -98,6 +252,50 @@ test("round collapsing remains in memory for the Regular workspace", async ({ pa
   await expect(page.getByRole("button", { name: "Expand Round 0 · Independent" })).toBeVisible();
   await page.getByRole("button", { name: "Expand all rounds" }).click();
   await expect(page.getByRole("button", { name: "Collapse Round 0 · Independent" })).toBeVisible();
+});
+
+test("restored early completion shows refrain turns and final summary", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  await page.route("**/api/conversations/regular-1", (route) => route.fulfill({
+    json: {
+      conversation: { id: "regular-1", mode: "regular", baseContext: "", memory: "" },
+      exchanges: [{
+        discussion: {
+          id: "discussion-early",
+          question: "Has everyone finished their argument?",
+          status: "completed",
+          rounds: 3,
+          models: ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
+          tools: { internet: false },
+          completionReason: "all_agents_refrained",
+          endedAtRound: 1,
+        },
+        turns: [
+          { id: "turn-1", model: "openai/gpt-4o-mini", round: 1, status: "completed", latencyMs: 10, payload: { text: "", refrained: true }, content: "" },
+          { id: "turn-2", model: "google/gemini-2.5-flash", round: 1, status: "completed", latencyMs: 12, payload: { text: "", refrained: true }, content: "" },
+        ],
+        brief: {
+          status: "completed",
+          payload: {
+            outcome: "Debate ended early in round 1 because every agent refrained from speaking.\n\nOpening positions were summarized.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+            invalidItems: [],
+          },
+        },
+      }],
+    },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Regular saved chat/ }).click();
+
+  await expect(page.getByText("Refrained from speaking this round.")).toHaveCount(2);
+  await expect(page.getByText("Debate ended early in round 1 because every agent refrained from speaking.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Final summary")).toBeVisible();
 });
 
 test("signed-in users get mode-filtered history and client-only New Chat", async ({ page }) => {
@@ -132,22 +330,23 @@ test("signed-in Internet access is mode-specific and resets after reload", async
   await page.getByRole("button", { name: "Open tools" }).click();
   const internetToggle = page.getByRole("switch", { name: "Internet access" });
   await expect(internetToggle).toBeEnabled();
-  await internetToggle.click();
   await expect(internetToggle).toHaveAttribute("aria-checked", "true");
+  await internetToggle.click();
+  await expect(internetToggle).toHaveAttribute("aria-checked", "false");
   await page.getByRole("button", { name: "Close tools" }).click();
 
   await page.getByRole("button", { name: "auditable", exact: true }).click();
   await page.getByRole("button", { name: "Open tools" }).click();
-  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "regular", exact: true }).click();
   await page.getByRole("button", { name: "Open tools" }).click();
-  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
 
   await page.reload();
   await page.getByRole("button", { name: "Open tools" }).click();
-  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "true");
 });
 
 test("signed-in mobile history opens as a drawer and deletes with confirmation", async ({ page }) => {
@@ -186,6 +385,9 @@ async function mockSignedInApis(page, starts, deletes = []) {
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
   await page.route("**/api/access", (route) => route.fulfill({
     json: { authenticated: true, allowedModes: ["regular", "auditable"], tools: { internet: true }, quota: null },
+  }));
+  await page.route("**/api/user/context", (route) => route.fulfill({
+    json: route.request().method() === "GET" ? { regular: "", auditable: "" } : { ok: true },
   }));
   await page.route(/\/api\/conversations\?.*/, (route) => {
     const mode = new URL(route.request().url()).searchParams.get("mode") ?? "regular";

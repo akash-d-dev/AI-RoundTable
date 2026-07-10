@@ -18,7 +18,7 @@ export class OrganizerService {
     this.toolCallingService = toolCallingService;
   }
 
-  async createBrief({ discussion, turns, signal, onToolEvent }) {
+  async createBrief({ discussion, turns, signal, onToolEvent, onDelta }) {
     const internetEnabled = Boolean(discussion.tools?.internet && this.toolCallingService);
     if (discussion.mode === "regular") {
       const messages = buildRegularOrganizerMessages({
@@ -28,18 +28,20 @@ export class OrganizerService {
         internetEnabled,
       });
       const outcome = internetEnabled
-        ? await this.toolCallingService.complete({
+        ? await (this.toolCallingService.stream?.bind(this.toolCallingService) ?? this.toolCallingService.complete.bind(this.toolCallingService))({
             model: config.organizerModel,
             messages,
             mode: discussion.mode,
             signal,
             onToolEvent,
+            onDelta,
           })
-        : await this.meshGateway.completeText({
+        : await (this.meshGateway.streamText?.bind(this.meshGateway) ?? this.meshGateway.completeText.bind(this.meshGateway))({
             model: config.organizerModel,
             messages,
             mode: discussion.mode,
             signal,
+            onDelta,
           });
       return emptyBrief(outcome || "The organizer could not produce a debate summary.");
     }
@@ -52,19 +54,21 @@ export class OrganizerService {
     });
 
     const text = internetEnabled
-      ? await this.toolCallingService.complete({
+      ? await (this.toolCallingService.stream?.bind(this.toolCallingService) ?? this.toolCallingService.complete.bind(this.toolCallingService))({
           model: config.organizerModel,
           messages,
           responseFormat: organizerResponseFormat,
           mode: discussion.mode,
           signal,
           onToolEvent,
+          onDelta,
         })
-      : await this.meshGateway.completeJson({
+      : await (this.meshGateway.streamJson?.bind(this.meshGateway) ?? this.meshGateway.completeJson.bind(this.meshGateway))({
           model: config.organizerModel,
           messages,
           responseFormat: organizerResponseFormat,
           signal,
+          onDelta,
         });
 
     const parsed = safeJsonParse(text, fallbackBrief());

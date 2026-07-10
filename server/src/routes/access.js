@@ -1,5 +1,4 @@
 import { GuestAccessError } from "../services/guest-access.js";
-import { config } from "../config.js";
 
 export async function accessRoutes(app, { guestAccessService }) {
   app.get("/access", async (request, reply) => {
@@ -7,7 +6,7 @@ export async function accessRoutes(app, { guestAccessService }) {
       return {
         authenticated: true,
         allowedModes: ["regular", "auditable"],
-        tools: { internet: !config.meshCompareDemo },
+        tools: { internet: true },
         quota: null,
       };
     }

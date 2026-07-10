@@ -35,12 +35,21 @@ export function DiscussionRoom({ discussionId, initialSnapshot, loadError, onNew
   const grouped = useMemo(() => groupTurns(turns), [turns]);
   const discussion = snapshot?.discussion;
   const completedCount = turns.filter((turn) => turn.status === "completed").length;
-  const expectedTurns = discussion ? discussion.models.length * (discussion.rounds + 1) : 0;
+  const finalRound = discussion?.completionReason === "all_agents_refrained" ? discussion.endedAtRound : discussion?.rounds;
+  const expectedTurns = discussion ? discussion.models.length * ((finalRound ?? discussion.rounds) + 1) : 0;
 
   async function cancel() {
     setIsCancelling(true);
-    await cancelDiscussion(discussionId).finally(() => setIsCancelling(false));
-    refresh();
+    setSnapshot((current) => current ? {
+      ...current,
+      discussion: { ...current.discussion, status: "cancelled", completionReason: "user_stopped" },
+    } : current);
+    try {
+      const result = await cancelDiscussion(discussionId);
+      if (result.snapshot) setSnapshot(result.snapshot);
+    } finally {
+      setIsCancelling(false);
+    }
   }
 
   if (loadError) {
@@ -70,7 +79,7 @@ export function DiscussionRoom({ discussionId, initialSnapshot, loadError, onNew
                 onClick={cancel}
                 disabled={isCancelling}
               >
-                {isCancelling ? "Cancelling..." : "Cancel"}
+                {isCancelling ? "Stopping..." : "Stop"}
               </button>
             ) : null}
           </div>
@@ -80,7 +89,10 @@ export function DiscussionRoom({ discussionId, initialSnapshot, loadError, onNew
           <Stat label="Status" value={discussion.status} />
           <Stat label="Models" value={discussion.models.length} />
           <Stat label="Turns" value={`${completedCount}/${expectedTurns}`} />
-          <Stat label="Rounds" value={discussion.rounds} />
+          <Stat
+            label="Rounds"
+            value={discussion.completionReason === "all_agents_refrained" ? `${discussion.endedAtRound}/${discussion.rounds}` : discussion.rounds}
+          />
         </div>
 
         <div className="mt-5 h-3 overflow-hidden rounded-full bg-slate-100">
@@ -90,6 +102,11 @@ export function DiscussionRoom({ discussionId, initialSnapshot, loadError, onNew
           />
         </div>
         {eventError ? <p className="mt-3 text-sm font-semibold text-amber-700">{eventError}</p> : null}
+        {discussion.completionReason === "all_agents_refrained" ? (
+          <p className="mt-3 text-sm font-semibold text-slate-600">
+            Debate ended early because every agent refrained in round {discussion.endedAtRound}.
+          </p>
+        ) : null}
       </div>
 
       {snapshot.brief ? <DecisionBrief brief={snapshot.brief} /> : null}

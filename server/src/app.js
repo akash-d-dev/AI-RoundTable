@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { accessRoutes } from "./routes/access.js";
 import { authRoutes } from "./routes/auth.js";
 import { discussionRoutes } from "./routes/discussions.js";
+import { userContextRoutes } from "./routes/user-context.js";
 import { AuthService } from "./services/auth.js";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
@@ -87,6 +88,7 @@ export async function buildApp({
     async (api) => {
       await authRoutes(api, { authService });
       await accessRoutes(api, { guestAccessService });
+      await userContextRoutes(api, { persistentStore });
       await discussionRoutes(api, {
         store,
         orchestrator,

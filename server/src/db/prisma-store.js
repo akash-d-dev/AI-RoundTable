@@ -28,6 +28,8 @@ function toDiscussion(row) {
     tools: row.tools ?? DEFAULT_TOOLS,
     rounds: row.rounds,
     status: row.status,
+    completionReason: row.completionReason ?? null,
+    endedAtRound: row.endedAtRound ?? null,
     error: row.error,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -56,6 +58,8 @@ function toUser(row) {
     email: row.email,
     displayName: row.displayName,
     avatarUrl: row.avatarUrl,
+    regularContext: row.regularContext ?? "",
+    auditableContext: row.auditableContext ?? "",
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -135,6 +139,8 @@ export class PrismaStore {
         tools: discussion.tools ?? DEFAULT_TOOLS,
         rounds: discussion.rounds,
         status: discussion.status,
+        completionReason: discussion.completionReason ?? null,
+        endedAtRound: discussion.endedAtRound ?? null,
         error: discussion.error ?? null,
         createdAt: new Date(discussion.createdAt),
         updatedAt: new Date(discussion.updatedAt),
@@ -302,6 +308,8 @@ export class PrismaStore {
       where: { id },
       data: {
         status: patch.status ?? current.status,
+        completionReason: Object.hasOwn(patch, "completionReason") ? patch.completionReason : current.completionReason,
+        endedAtRound: Object.hasOwn(patch, "endedAtRound") ? patch.endedAtRound : current.endedAtRound,
         error: patch.error !== undefined ? patch.error : current.error,
       },
     });
@@ -332,6 +340,11 @@ export class PrismaStore {
 
   async getUser(id) {
     return toUser(await this.prisma.user.findUnique({ where: { id } }));
+  }
+
+  async updateUserContext(userId, mode, context) {
+    const data = mode === "auditable" ? { auditableContext: context } : { regularContext: context };
+    return toUser(await this.prisma.user.update({ where: { id: userId }, data }));
   }
 
   async createAuthSession(session) {
@@ -450,6 +463,18 @@ export class PrismaStore {
       },
     });
     const event = toEvent(row);
+    this.emitter.emit(`event:${discussionId}`, event);
+    return event;
+  }
+
+  publishEvent(discussionId, type, payload = {}) {
+    const event = {
+      id: null,
+      discussionId,
+      type,
+      payload,
+      createdAt: new Date().toISOString(),
+    };
     this.emitter.emit(`event:${discussionId}`, event);
     return event;
   }

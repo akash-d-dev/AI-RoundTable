@@ -1,4 +1,5 @@
 export function TurnCard({ turn }) {
+  const refrained = Boolean(turn.payload?.refrained);
   const claimCount = turn.payload?.claims?.length ?? 0;
 
   return (
@@ -22,6 +23,8 @@ export function TurnCard({ turn }) {
 
       {turn.error ? (
         <p className="mt-4 rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-700">{turn.error}</p>
+      ) : refrained ? (
+        <p className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm italic text-slate-500">Refrained from speaking this round.</p>
       ) : (
         <>
           <p className="mt-4 whitespace-pre-wrap text-slate-800">{turn.payload?.position || turn.content}</p>

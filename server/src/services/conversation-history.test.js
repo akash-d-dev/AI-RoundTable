@@ -29,6 +29,35 @@ describe("conversation history", () => {
     expect(memory.length).toBeLessThanOrEqual(4_000);
     expect(memory).toContain("What should we do next?");
   });
+
+  it("excludes refrain placeholders from history and rolling memory", () => {
+    const refrain = { model: "openai/gpt-4o-mini", status: "completed", payload: { text: "", refrained: true } };
+    const history = buildConversationHistory({
+      memory: "",
+      exchanges: [{ discussion: { exchangeIndex: 1, question: "Continue?", status: "completed" }, turns: [refrain] }],
+    });
+    const memory = updateConversationMemory({
+      memory: "",
+      discussion: { exchangeIndex: 1, question: "Continue?" },
+      turns: [refrain],
+      brief: null,
+    });
+
+    expect(history).not.toContain("openai/gpt-4o-mini:");
+    expect(memory).not.toContain("openai/gpt-4o-mini:");
+  });
+
+  it("keeps a stopped user message even when no model completed a reply", () => {
+    const history = buildConversationHistory({
+      memory: "",
+      exchanges: [{
+        discussion: { exchangeIndex: 1, question: "Stopped before any reply", status: "cancelled" },
+        turns: [],
+      }],
+    });
+
+    expect(history).toContain("User: Stopped before any reply");
+  });
 });
 
 function exchange(exchangeIndex, question, model, text) {

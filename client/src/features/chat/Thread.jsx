@@ -17,10 +17,14 @@ const EMPTY_STATE = {
   },
 };
 
-export function Thread({ conversation, mode, collapseState, onToggleRound, isLoading = false }) {
+export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, collapseState, onToggleRound, isLoading = false }) {
   const bottomRef = useRef(null);
   const exchanges = conversation?.exchanges ?? [];
-  const itemCount = exchanges.reduce((count, exchange) => count + exchange.turns.length + Number(Boolean(exchange.brief)), 0);
+  const liveSize = Object.values(liveTurns).reduce(
+    (count, turns) => count + Object.values(turns).reduce((total, turn) => total + 1 + (turn.content?.length ?? 0), 0),
+    0,
+  ) + Object.values(liveBriefs).reduce((count, brief) => count + (brief.content?.length ?? 0), 0);
+  const itemCount = exchanges.reduce((count, exchange) => count + exchange.turns.length + Number(Boolean(exchange.brief)), 0) + liveSize;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -60,6 +64,8 @@ export function Thread({ conversation, mode, collapseState, onToggleRound, isLoa
           key={exchange.discussion.id}
           exchange={exchange}
           mode={conversation.conversation.mode}
+          liveTurns={Object.values(liveTurns[exchange.discussion.id] ?? {})}
+          liveBrief={liveBriefs[exchange.discussion.id] ?? null}
           collapsedRounds={collapseState?.collapsedRounds ?? {}}
           onToggleRound={onToggleRound}
         />
@@ -69,9 +75,10 @@ export function Thread({ conversation, mode, collapseState, onToggleRound, isLoa
   );
 }
 
-function ExchangeThread({ exchange, mode, collapsedRounds, onToggleRound }) {
+function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds, onToggleRound }) {
   const { brief, discussion, turns } = exchange;
-  const rounds = useMemo(() => buildRoundGroups(turns, mode), [turns, mode]);
+  const visibleTurns = useMemo(() => mergeTurns(turns, liveTurns), [turns, liveTurns]);
+  const rounds = useMemo(() => buildRoundGroups(visibleTurns, mode), [visibleTurns, mode]);
   const isRunning = ["queued", "running"].includes(discussion.status);
 
   return (
@@ -93,9 +100,43 @@ function ExchangeThread({ exchange, mode, collapsedRounds, onToggleRound }) {
           Waiting for next model turn...
         </div>
       ) : null}
-      {brief ? <SummaryBlock brief={brief} mode={mode} /> : null}
+      {liveBrief && mode === "auditable" ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-4 py-3 text-sm font-semibold text-slate-500">
+          Building auditable summary...
+        </div>
+      ) : null}
+      {brief || (liveBrief?.content && mode === "regular") ? (
+        <SummaryBlock
+          brief={brief ?? { status: liveBrief.status, payload: emptyBriefPayload(liveBrief.content) }}
+          mode={mode}
+        />
+      ) : null}
+      {discussion.status === "cancelled" ? (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
+          Generation stopped
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function mergeTurns(turns, liveTurns) {
+  const rows = new Map(turns.map((turn) => [turn.id, turn]));
+  liveTurns.forEach((turn) => rows.set(turn.id, turn));
+  return [...rows.values()].sort((left, right) => left.round - right.round || left.createdAt?.localeCompare(right.createdAt ?? "") || 0);
+}
+
+function emptyBriefPayload(outcome) {
+  return {
+    outcome,
+    agreements: [],
+    disagreements: [],
+    tradeOffs: [],
+    assumptions: [],
+    unresolvedQuestions: [],
+    opinionChanges: [],
+    invalidItems: [],
+  };
 }
 
 function buildRoundGroups(turns, mode) {

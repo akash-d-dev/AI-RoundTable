@@ -37,16 +37,6 @@ export async function discussionRoutes(app, {
   }
 
   async function admitRun(request, reply, { mode, tools, models, rounds }) {
-    if (config.meshCompareDemo && tools?.internet) {
-      reply.code(400);
-      return {
-        ok: false,
-        body: {
-          error: "Internet tools are unavailable in Mesh Compare diagnostic mode.",
-          code: "COMPARE_DEMO_TOOLS_UNAVAILABLE",
-        },
-      };
-    }
     if (request.auth) return { ok: true, reservation: null };
     if (mode !== "regular" || tools?.internet) {
       return { ok: false, body: loginRequired(reply) };
@@ -284,20 +274,22 @@ export async function discussionRoutes(app, {
     });
 
     const send = (event) => {
-      reply.raw.write(`id: ${event.id}\n`);
+      if (event.id != null) reply.raw.write(`id: ${event.id}\n`);
       reply.raw.write(`event: ${event.type}\n`);
       reply.raw.write(`data: ${JSON.stringify(event.payload)}\n\n`);
     };
 
+    const unsubscribe = selectedStore.onEvent(discussion.id, send);
+
     for (const event of await selectedStore.listEvents(discussion.id, lastEventId)) {
       send(event);
     }
+    send({ id: null, type: "stream_snapshot", payload: owned.orchestrator.liveSnapshot(discussion.id) });
 
     const heartbeat = setInterval(() => {
       reply.raw.write(`event: ping\ndata: {}\n\n`);
     }, 15_000);
 
-    const unsubscribe = selectedStore.onEvent(discussion.id, send);
     request.raw.on("close", () => {
       clearInterval(heartbeat);
       unsubscribe();
@@ -307,8 +299,8 @@ export async function discussionRoutes(app, {
   app.post("/discussions/:id/cancel", async (request, reply) => {
     const owned = await ownedDiscussion(request, reply);
     if (!owned) return { error: "Discussion not found" };
-    await owned.orchestrator.cancel(owned.discussion.id);
-    return { ok: true, snapshot: await owned.store.snapshot(owned.discussion.id) };
+    const result = await owned.orchestrator.cancel(owned.discussion.id);
+    return result;
   });
 
   app.delete("/conversations/:id", async (request, reply) => {

@@ -17,6 +17,7 @@ describe("appendDiscussionToContext", () => {
           },
         },
         { model: "amazon/nova-micro-v1", status: "failed", content: "This operation was aborted" },
+        { model: "mistral/mistral-large-3-675b-instruct", status: "completed", payload: { refrained: true, text: "" } },
       ],
     });
 
@@ -27,5 +28,6 @@ describe("appendDiscussionToContext", () => {
     expect(context).toContain("Claims: Its ecosystem is broad.");
     expect(context).toContain("Risks: It may not suit every role.");
     expect(context).not.toContain("This operation was aborted");
+    expect(context).not.toContain("mistral/mistral-large-3-675b-instruct");
   });
 });

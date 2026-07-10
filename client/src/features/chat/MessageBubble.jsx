@@ -31,6 +31,9 @@ export function StageMarker({ label, collapsed, onToggle }) {
 
 export function ModelBubble({ turn, mode }) {
   const payload = turn.payload ?? {};
+  const refrained = Boolean(payload.refrained);
+  const isStreaming = turn.status === "streaming";
+  const isStopped = turn.status === "stopped";
   const text = payload.position || turn.content || "";
   const claims = payload.claims ?? [];
   const hasDetails =
@@ -49,17 +52,24 @@ export function ModelBubble({ turn, mode }) {
         <span className="font-semibold text-slate-600">{shortModelName(turn.model)}</span>
         <span className="text-slate-400">·</span>
         <span className="font-medium text-slate-500">
-          round {turn.round} · {turn.latencyMs ?? 0}ms
+          round {turn.round} · {isStreaming ? "responding" : `${turn.latencyMs ?? 0}ms`}
         </span>
+        {isStopped ? <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-700">stopped</span> : null}
       </div>
 
       {turn.error ? (
         <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">{turn.error}</p>
+      ) : refrained ? (
+        <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm italic text-slate-500">Refrained from speaking this round.</p>
+      ) : isStreaming && mode === "auditable" ? (
+        <p className="animate-pulse rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-500">Structuring response...</p>
+      ) : isStreaming && !text ? (
+        <p className="animate-pulse rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-500">Responding...</p>
       ) : (
         <MarkdownContent text={text} className="leading-7 text-slate-800" />
       )}
 
-      {mode === "auditable" && hasDetails ? (
+      {mode === "auditable" && !isStreaming && !refrained && hasDetails ? (
         <details className="mt-2 rounded-xl bg-slate-50 px-2 py-1 text-xs text-slate-600">
           <summary className="cursor-pointer font-bold text-slate-700">Details</summary>
           <DetailList label="Claims" items={claims.map((claim) => `${claim.confidence}: ${claim.text}`)} />
