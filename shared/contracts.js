@@ -10,6 +10,11 @@ export const ROUND_LIMITS = {
   max: 10,
 };
 
+export const CONVERSATION_HISTORY_LIMITS = {
+  default: 20,
+  max: 50,
+};
+
 export const PROMPT_LIMITS = {
   question: 2_000,
   context: 16_000,
@@ -64,10 +69,12 @@ export const CURATED_MODELS = [
   },
 ];
 
+export const discussionModeSchema = z.enum(["regular", "auditable"]);
+
 export const createDiscussionSchema = z.object({
   question: z.string().trim().min(1).max(PROMPT_LIMITS.question),
   context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
-  mode: z.enum(["regular", "auditable"]).default("auditable"),
+  mode: discussionModeSchema.default("auditable"),
   models: z
     .array(z.string().trim().min(3))
     .min(MODEL_LIMITS.min)
@@ -78,7 +85,7 @@ export const createDiscussionSchema = z.object({
 });
 
 export const createConversationSchema = z.object({
-  mode: z.enum(["regular", "auditable"]),
+  mode: discussionModeSchema,
   context: z.string().trim().max(PROMPT_LIMITS.context).optional().default(""),
 });
 
@@ -88,6 +95,21 @@ export const createExchangeSchema = createDiscussionSchema.pick({
   models: true,
   rounds: true,
   tools: true,
+});
+
+export const startConversationSchema = createExchangeSchema.extend({
+  mode: discussionModeSchema,
+});
+
+export const listConversationsQuerySchema = z.object({
+  mode: discussionModeSchema.optional(),
+  cursor: z.string().trim().min(1).max(200).optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(CONVERSATION_HISTORY_LIMITS.max)
+    .default(CONVERSATION_HISTORY_LIMITS.default),
 });
 
 export const turnPayloadSchema = z.object({

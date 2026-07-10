@@ -84,6 +84,25 @@ AUTH_SESSION_DAYS=30
 
 Google uses the `openid`, `email`, and `profile` scopes. The server stores only a hashed, opaque session token; Google access and refresh tokens are never saved. With the Google variables unset, the server continues to run in guest-only mode and reports that login is unavailable.
 
+Anonymous Regular-mode requests use a lifetime logical Mesh-hit allowance keyed by a one-way HMAC of the client IP. Configure a separate secret for this identity hash; never reuse or expose it to the browser:
+
+```bash
+GUEST_MESH_HIT_LIMIT=10
+GUEST_IP_HASH_SECRET=<independent-long-random-secret>
+CLIENT_IP_SOURCE=socket
+```
+
+Use `CLIENT_IP_SOURCE=railway` in Railway production. In that mode the server accepts only Railway's validated `X-Real-IP` value and ignores `X-Forwarded-For`. Local and test environments use the connection socket address. Rotating `GUEST_IP_HASH_SECRET` resets anonymous quota identities.
+
+The backend exposes the access and history primitives used by the upcoming login-gated UI:
+
+- `GET /api/access` returns allowed modes, tools, and remaining guest Mesh hits.
+- `POST /api/conversations/start` creates a chat and its first exchange together.
+- `GET /api/conversations` lists the signed-in user's non-empty chats with cursor pagination.
+- `DELETE /api/conversations/:id` removes one owned saved chat.
+
+Anonymous requests may start only Regular discussions without Internet search. Auditable or Internet-enabled requests return `LOGIN_REQUIRED`; exhausted guest allowance returns `GUEST_MESH_QUOTA_EXCEEDED`. Signed-in users bypass the guest allowance.
+
 ## PostgreSQL Support
 
 Signed-in chat persistence requires PostgreSQL. Guests never write chat records to PostgreSQL.

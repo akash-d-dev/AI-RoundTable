@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.js";
 import { MemoryStore } from "../db/memory-store.js";
 import { DiscussionOrchestrator } from "../services/discussion-orchestrator.js";
+import { GuestAccessService } from "../services/guest-access.js";
 import { MeshGateway } from "../services/mesh-client.js";
 
 describe("discussion routes", () => {
@@ -54,7 +55,7 @@ describe("discussion routes", () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
-    const app = await buildApp({ store, orchestrator });
+    const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
 
     const createResponse = await app.inject({
       method: "POST",
@@ -88,7 +89,11 @@ describe("discussion routes", () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
-    const app = await buildApp({ store, orchestrator });
+    const app = await buildApp({
+      store,
+      orchestrator,
+      guestAccessService: createGuestAccessService(store, 100),
+    });
 
     const createResponse = await app.inject({
       method: "POST",
@@ -126,7 +131,7 @@ describe("discussion routes", () => {
     const compareInitial = vi.spyOn(meshGateway, "compareInitial");
     const completeWithTools = vi.spyOn(meshGateway, "completeWithTools");
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
-    const app = await buildApp({ store, orchestrator });
+    const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
 
     const createResponse = await app.inject({
       method: "POST",
@@ -156,13 +161,18 @@ describe("discussion routes", () => {
         }),
     };
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
-    const app = await buildApp({ store, orchestrator });
+    const app = await buildApp({
+      store,
+      orchestrator,
+      guestAccessService: createGuestAccessService(store, 100),
+    });
 
     const createResponse = await app.inject({
       method: "POST",
       url: "/api/discussions",
       payload: {
         question: "Can this discussion stop without showing aborted model failures?",
+        mode: "regular",
         models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
         rounds: 1,
       },
@@ -186,7 +196,7 @@ describe("discussion routes", () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
-    const app = await buildApp({ store, orchestrator });
+    const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
 
     const conversationResponse = await app.inject({
       method: "POST",
@@ -261,5 +271,27 @@ async function waitForDiscussion(app, id, status) {
     const response = await app.inject({ method: "GET", url: `/api/discussions/${id}` });
     const body = response.json();
     return body.discussion.status === status ? body : null;
+  });
+}
+
+function createGuestAccessService(store, limit = 10) {
+  return new GuestAccessService({
+    repository: store,
+    limit,
+    ipHashSecret: "test-guest-ip-secret",
+    clientIpSource: "socket",
+  });
+}
+
+function buildAuthenticatedTestApp({ store, orchestrator, meshGateway }) {
+  const guestStore = new MemoryStore();
+  return buildApp({
+    store: guestStore,
+    orchestrator: new DiscussionOrchestrator({ store: guestStore, meshGateway, retentionHours: 24 }),
+    persistentStore: store,
+    persistentOrchestrator: orchestrator,
+    authService: {
+      resolveRequestAuth: async () => ({ id: "test-user" }),
+    },
   });
 }

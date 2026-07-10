@@ -1,6 +1,21 @@
-import { createConversationSchema, createDiscussionSchema, createExchangeSchema, CURATED_MODELS } from "../../../shared/contracts.js";
+import {
+  createConversationSchema,
+  createDiscussionSchema,
+  createExchangeSchema,
+  CURATED_MODELS,
+  listConversationsQuerySchema,
+  startConversationSchema,
+} from "../../../shared/contracts.js";
+import { calculateMeshHits, GuestAccessError } from "../services/guest-access.js";
+import { guestAccessErrorPayload, guestAccessUnavailable } from "./access.js";
 
-export async function discussionRoutes(app, { store, orchestrator, persistentStore = null, persistentOrchestrator = null }) {
+export async function discussionRoutes(app, {
+  store,
+  orchestrator,
+  persistentStore = null,
+  persistentOrchestrator = null,
+  guestAccessService = null,
+}) {
   function servicesFor(request, reply) {
     const user = request.auth ?? null;
     if (!user) return { store, orchestrator, user: null };
@@ -9,6 +24,52 @@ export async function discussionRoutes(app, { store, orchestrator, persistentSto
       return null;
     }
     return { store: persistentStore, orchestrator: persistentOrchestrator, user };
+  }
+
+  function loginRequired(reply) {
+    reply.code(401);
+    return {
+      error: "Login required.",
+      code: "LOGIN_REQUIRED",
+      loginUrl: "/api/auth/google",
+    };
+  }
+
+  async function admitRun(request, reply, { mode, tools, models, rounds }) {
+    if (request.auth) return { ok: true, reservation: null };
+    if (mode !== "regular" || tools?.internet) {
+      return { ok: false, body: loginRequired(reply) };
+    }
+    if (!guestAccessService) {
+      reply.code(503);
+      return { ok: false, body: guestAccessUnavailable() };
+    }
+
+    try {
+      return {
+        ok: true,
+        reservation: await guestAccessService.reserve(request, calculateMeshHits(models, rounds)),
+      };
+    } catch (error) {
+      if (!(error instanceof GuestAccessError)) throw error;
+      reply.code(error.statusCode);
+      return { ok: false, body: guestAccessErrorPayload(error) };
+    }
+  }
+
+  async function releaseReservation(reservation, request) {
+    if (!reservation || !guestAccessService) return;
+    try {
+      await guestAccessService.release(reservation.ipHash, reservation.required);
+    } catch (error) {
+      request.log.error({ err: error }, "Failed to release unused guest quota reservation");
+    }
+  }
+
+  function publicQuota(reservation) {
+    if (!reservation) return null;
+    const { limit, used, remaining, required } = reservation;
+    return { limit, used, remaining, required, unit: "mesh_hits" };
   }
 
   async function ownedConversation(request, reply) {
@@ -38,18 +99,45 @@ export async function discussionRoutes(app, { store, orchestrator, persistentSto
   }));
 
   app.post("/discussions", async (request, reply) => {
+    const payload = createDiscussionSchema.parse(request.body);
+    const admission = await admitRun(request, reply, payload);
+    if (!admission.ok) return admission.body;
+    const services = servicesFor(request, reply);
+    if (!services) {
+      await releaseReservation(admission.reservation, request);
+      return { error: "Saved chats are unavailable" };
+    }
+    let discussionScheduled = false;
+    try {
+      const discussion = await services.orchestrator.create({ ...payload, userId: services.user?.id ?? null });
+      discussionScheduled = true;
+      reply.code(201);
+      return { discussion, quota: publicQuota(admission.reservation) };
+    } catch (error) {
+      if (!discussionScheduled) await releaseReservation(admission.reservation, request);
+      throw error;
+    }
+  });
+
+  app.get("/conversations", async (request, reply) => {
+    if (!request.auth) return loginRequired(reply);
     const services = servicesFor(request, reply);
     if (!services) return { error: "Saved chats are unavailable" };
-    const payload = createDiscussionSchema.parse(request.body);
-    const discussion = await services.orchestrator.create({ ...payload, userId: services.user?.id ?? null });
-    reply.code(201);
-    return { discussion };
+    const query = listConversationsQuerySchema.parse(request.query ?? {});
+    try {
+      return await services.store.listConversationsForUser(request.auth.id, query);
+    } catch (error) {
+      if (error.code !== "INVALID_CONVERSATION_CURSOR") throw error;
+      reply.code(400);
+      return { error: "Invalid conversation cursor.", code: error.code };
+    }
   });
 
   app.post("/conversations", async (request, reply) => {
+    const payload = createConversationSchema.parse(request.body);
+    if (!request.auth && payload.mode !== "regular") return loginRequired(reply);
     const services = servicesFor(request, reply);
     if (!services) return { error: "Saved chats are unavailable" };
-    const payload = createConversationSchema.parse(request.body);
     const conversation = await services.orchestrator.createConversation({
       mode: payload.mode,
       context: payload.context,
@@ -57,6 +145,49 @@ export async function discussionRoutes(app, { store, orchestrator, persistentSto
     });
     reply.code(201);
     return { conversation, exchanges: [] };
+  });
+
+  app.post("/conversations/start", async (request, reply) => {
+    const payload = startConversationSchema.parse(request.body);
+    const admission = await admitRun(request, reply, payload);
+    if (!admission.ok) return admission.body;
+    const services = servicesFor(request, reply);
+    if (!services) {
+      await releaseReservation(admission.reservation, request);
+      return { error: "Saved chats are unavailable" };
+    }
+
+    let conversation = null;
+    let discussionScheduled = false;
+    try {
+      conversation = await services.orchestrator.createConversation({
+        mode: payload.mode,
+        context: payload.context,
+        userId: services.user?.id ?? null,
+      });
+      const discussion = await services.orchestrator.createExchange({
+        conversationId: conversation.id,
+        question: payload.question,
+        context: payload.context,
+        models: payload.models,
+        rounds: payload.rounds,
+        tools: payload.tools,
+      });
+      if (!discussion) throw new Error("Conversation could not be started.");
+      discussionScheduled = true;
+      reply.code(201);
+      return {
+        discussion,
+        conversation: await services.store.conversationSnapshot(conversation.id),
+        quota: publicQuota(admission.reservation),
+      };
+    } catch (error) {
+      if (!discussionScheduled) {
+        if (conversation) await services.store.deleteConversation(conversation.id).catch(() => null);
+        await releaseReservation(admission.reservation, request);
+      }
+      throw error;
+    }
   });
 
   app.get("/conversations/:id", async (request, reply) => {
@@ -74,25 +205,36 @@ export async function discussionRoutes(app, { store, orchestrator, persistentSto
     const owned = await ownedConversation(request, reply);
     if (!owned) return { error: "Conversation not found" };
     const payload = createExchangeSchema.parse(request.body);
-    const discussion = await owned.orchestrator.createExchange({
-      conversationId: request.params.id,
-      question: payload.question,
-      context: payload.context,
-      models: payload.models,
-      rounds: payload.rounds,
-      tools: payload.tools,
-    });
-    reply.code(201);
-    return { discussion, conversation: await owned.store.conversationSnapshot(request.params.id) };
+    const admission = await admitRun(request, reply, { ...payload, mode: owned.conversation.mode });
+    if (!admission.ok) return admission.body;
+    let discussionScheduled = false;
+    try {
+      const discussion = await owned.orchestrator.createExchange({
+        conversationId: request.params.id,
+        question: payload.question,
+        context: payload.context,
+        models: payload.models,
+        rounds: payload.rounds,
+        tools: payload.tools,
+      });
+      if (!discussion) throw new Error("Conversation not found");
+      discussionScheduled = true;
+      reply.code(201);
+      return {
+        discussion,
+        conversation: await owned.store.conversationSnapshot(request.params.id),
+        quota: publicQuota(admission.reservation),
+      };
+    } catch (error) {
+      if (!discussionScheduled) await releaseReservation(admission.reservation, request);
+      throw error;
+    }
   });
 
   app.get("/conversations/active/:mode", async (request, reply) => {
     const services = servicesFor(request, reply);
     if (!services) return { error: "Saved chats are unavailable" };
-    if (!services.user) {
-      reply.code(401);
-      return { error: "Login required" };
-    }
+    if (!services.user) return loginRequired(reply);
     if (!["regular", "auditable"].includes(request.params.mode)) {
       reply.code(400);
       return { error: "Invalid mode" };
@@ -155,6 +297,20 @@ export async function discussionRoutes(app, { store, orchestrator, persistentSto
     if (!owned) return { error: "Discussion not found" };
     await owned.orchestrator.cancel(owned.discussion.id);
     return { ok: true, snapshot: await owned.store.snapshot(owned.discussion.id) };
+  });
+
+  app.delete("/conversations/:id", async (request, reply) => {
+    if (!request.auth) return loginRequired(reply);
+    if (!persistentStore) {
+      reply.code(503);
+      return { error: "Saved chats are unavailable" };
+    }
+    const deleted = await persistentStore.deleteConversationForUser(request.params.id, request.auth.id);
+    if (!deleted) {
+      reply.code(404);
+      return { error: "Conversation not found" };
+    }
+    return { ok: true };
   });
 
   app.delete("/discussions/:id", async (request) => {

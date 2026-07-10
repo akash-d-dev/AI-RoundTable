@@ -1,6 +1,12 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "./prisma.js";
+import {
+  decodeConversationCursor,
+  deriveConversationTitle,
+  encodeConversationCursor,
+  normalizeHistoryLimit,
+} from "./conversation-history.js";
 
 const DEFAULT_TOOLS = { internet: false };
 
@@ -162,6 +168,87 @@ export class PrismaStore {
     return toConversation(await this.prisma.conversation.findFirst({ where: { id, userId } }));
   }
 
+  async conversationSnapshotForUser(conversationId, userId) {
+    const conversation = await this.getConversationForUser(conversationId, userId);
+    if (!conversation) return null;
+    const discussions = await this.listDiscussionsByConversation(conversationId);
+    return {
+      conversation,
+      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
+    };
+  }
+
+  async listConversationsForUser(userId, { mode = null, limit = 20, cursor = null } = {}) {
+    const pageSize = normalizeHistoryLimit(limit);
+    const decodedCursor = decodeConversationCursor(cursor);
+    const cursorFilter = decodedCursor
+      ? {
+          OR: [
+            { updatedAt: { lt: decodedCursor.updatedAt } },
+            { updatedAt: decodedCursor.updatedAt, id: { lt: decodedCursor.id } },
+          ],
+        }
+      : {};
+
+    const rows = await this.prisma.conversation.findMany({
+      where: {
+        userId,
+        ...(mode ? { mode } : {}),
+        discussions: { some: {} },
+        ...cursorFilter,
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: pageSize + 1,
+      select: {
+        id: true,
+        mode: true,
+        updatedAt: true,
+        _count: { select: { discussions: true } },
+        discussions: {
+          orderBy: [{ exchangeIndex: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+          take: 1,
+          select: { question: true },
+        },
+      },
+    });
+
+    const hasNextPage = rows.length > pageSize;
+    const pageRows = rows.slice(0, pageSize);
+    const conversationIds = pageRows.map((row) => row.id);
+    const latestDiscussions = conversationIds.length
+      ? await this.prisma.discussion.findMany({
+          where: { conversationId: { in: conversationIds } },
+          orderBy: [
+            { conversationId: "asc" },
+            { exchangeIndex: "desc" },
+            { updatedAt: "desc" },
+            { id: "desc" },
+          ],
+          select: { conversationId: true, status: true },
+        })
+      : [];
+    const latestStatusByConversation = new Map();
+    for (const discussion of latestDiscussions) {
+      if (!latestStatusByConversation.has(discussion.conversationId)) {
+        latestStatusByConversation.set(discussion.conversationId, discussion.status);
+      }
+    }
+
+    const items = pageRows.map((row) => ({
+      id: row.id,
+      mode: row.mode,
+      title: deriveConversationTitle(row.discussions[0]?.question),
+      updatedAt: row.updatedAt.toISOString(),
+      exchangeCount: row._count.discussions,
+      latestStatus: latestStatusByConversation.get(row.id) ?? null,
+    }));
+    const last = pageRows.at(-1);
+    return {
+      items,
+      nextCursor: hasNextPage && last ? encodeConversationCursor(last) : null,
+    };
+  }
+
   async findLatestConversationForUser(userId, mode) {
     return toConversation(await this.prisma.conversation.findFirst({
       where: { userId, mode },
@@ -281,12 +368,49 @@ export class PrismaStore {
     await this.prisma.authSession.deleteMany({ where: { expiresAt: { lte: now } } });
   }
 
+  async getGuestMeshUsage(ipHash) {
+    const row = await this.prisma.guestMeshUsage.findUnique({ where: { ipHash } });
+    return row?.meshHitsUsed ?? 0;
+  }
+
+  async reserveGuestMeshHits(ipHash, cost, limit) {
+    const rows = await this.prisma.$queryRaw`
+      INSERT INTO "guest_mesh_usage" ("ip_hash", "mesh_hits_used", "created_at", "updated_at")
+      SELECT ${ipHash}, ${cost}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      WHERE ${cost} > 0 AND ${cost} <= ${limit}
+      ON CONFLICT ("ip_hash") DO UPDATE
+      SET
+        "mesh_hits_used" = "guest_mesh_usage"."mesh_hits_used" + EXCLUDED."mesh_hits_used",
+        "updated_at" = CURRENT_TIMESTAMP
+      WHERE "guest_mesh_usage"."mesh_hits_used" + EXCLUDED."mesh_hits_used" <= ${limit}
+      RETURNING "mesh_hits_used"
+    `;
+    return rows[0]?.mesh_hits_used ?? null;
+  }
+
+  async releaseGuestMeshHits(ipHash, cost) {
+    const rows = await this.prisma.$queryRaw`
+      UPDATE "guest_mesh_usage"
+      SET
+        "mesh_hits_used" = GREATEST(0, "mesh_hits_used" - ${cost}),
+        "updated_at" = CURRENT_TIMESTAMP
+      WHERE "ip_hash" = ${ipHash}
+      RETURNING "mesh_hits_used"
+    `;
+    return rows[0]?.mesh_hits_used ?? 0;
+  }
+
   async deleteDiscussion(id) {
     await this.prisma.discussion.delete({ where: { id } }).catch(() => null);
   }
 
   async deleteConversation(id) {
     await this.prisma.conversation.delete({ where: { id } }).catch(() => null);
+  }
+
+  async deleteConversationForUser(id, userId) {
+    const result = await this.prisma.conversation.deleteMany({ where: { id, userId } });
+    return result.count > 0;
   }
 
   async addTurn(turn) {

@@ -1,4 +1,10 @@
 import { EventEmitter } from "node:events";
+import {
+  decodeConversationCursor,
+  deriveConversationTitle,
+  encodeConversationCursor,
+  normalizeHistoryLimit,
+} from "./conversation-history.js";
 
 export class MemoryStore {
   constructor() {
@@ -7,6 +13,7 @@ export class MemoryStore {
     this.turns = new Map();
     this.events = new Map();
     this.briefs = new Map();
+    this.guestMeshUsage = new Map();
     this.eventSeq = 1;
     this.emitter = new EventEmitter();
     this.emitter.setMaxListeners(200);
@@ -30,6 +37,11 @@ export class MemoryStore {
     return this.conversations.get(id) ?? null;
   }
 
+  async getConversationForUser(id, userId) {
+    const conversation = await this.getConversation(id);
+    return conversation?.userId === userId ? conversation : null;
+  }
+
   async updateConversation(id, patch) {
     const current = this.conversations.get(id);
     if (!current) return null;
@@ -48,6 +60,61 @@ export class MemoryStore {
     return [...this.conversations.values()]
       .filter((conversation) => conversation.userId === userId && conversation.mode === mode)
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] ?? null;
+  }
+
+  async findLatestConversationForUser(userId, mode) {
+    return this.findActiveConversationByUserAndMode(userId, mode);
+  }
+
+  async conversationSnapshotForUser(conversationId, userId) {
+    const conversation = await this.getConversationForUser(conversationId, userId);
+    if (!conversation) return null;
+    const discussions = await this.listDiscussionsByConversation(conversationId);
+    return {
+      conversation,
+      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
+    };
+  }
+
+  async listConversationsForUser(userId, { mode = null, limit = 20, cursor = null } = {}) {
+    const pageSize = normalizeHistoryLimit(limit);
+    const decodedCursor = decodeConversationCursor(cursor);
+    const rows = [];
+    for (const conversation of this.conversations.values()) {
+      if (conversation.userId !== userId || (mode && conversation.mode !== mode)) continue;
+      const discussions = await this.listDiscussionsByConversation(conversation.id);
+      if (!discussions.length) continue;
+      rows.push({ conversation, discussions });
+    }
+    rows.sort((left, right) => {
+      const byUpdatedAt = right.conversation.updatedAt.localeCompare(left.conversation.updatedAt);
+      if (byUpdatedAt) return byUpdatedAt;
+      if (left.conversation.id === right.conversation.id) return 0;
+      return left.conversation.id < right.conversation.id ? 1 : -1;
+    });
+    const filteredRows = decodedCursor
+      ? rows.filter(({ conversation }) => {
+          const updatedAt = new Date(conversation.updatedAt);
+          if (updatedAt < decodedCursor.updatedAt) return true;
+          if (updatedAt > decodedCursor.updatedAt) return false;
+          return conversation.id < decodedCursor.id;
+        })
+      : rows;
+    const hasNextPage = filteredRows.length > pageSize;
+    const pageRows = filteredRows.slice(0, pageSize);
+    const items = pageRows.map(({ conversation, discussions }) => ({
+      id: conversation.id,
+      mode: conversation.mode,
+      title: deriveConversationTitle(discussions[0]?.question),
+      updatedAt: conversation.updatedAt,
+      exchangeCount: discussions.length,
+      latestStatus: discussions.at(-1)?.status ?? null,
+    }));
+    const last = pageRows.at(-1)?.conversation;
+    return {
+      items,
+      nextCursor: hasNextPage && last ? encodeConversationCursor(last) : null,
+    };
   }
 
   async conversationSnapshot(conversationId) {
@@ -83,6 +150,31 @@ export class MemoryStore {
     const discussions = await this.listDiscussionsByConversation(id);
     await Promise.all(discussions.map((discussion) => this.deleteDiscussion(discussion.id)));
     this.conversations.delete(id);
+  }
+
+  async deleteConversationForUser(id, userId) {
+    const conversation = await this.getConversationForUser(id, userId);
+    if (!conversation) return false;
+    await this.deleteConversation(id);
+    return true;
+  }
+
+  async getGuestMeshUsage(ipHash) {
+    return this.guestMeshUsage.get(ipHash) ?? 0;
+  }
+
+  async reserveGuestMeshHits(ipHash, cost, limit) {
+    const used = this.guestMeshUsage.get(ipHash) ?? 0;
+    if (cost > limit || used + cost > limit) return null;
+    const next = used + cost;
+    this.guestMeshUsage.set(ipHash, next);
+    return next;
+  }
+
+  async releaseGuestMeshHits(ipHash, cost) {
+    const next = Math.max(0, (this.guestMeshUsage.get(ipHash) ?? 0) - cost);
+    this.guestMeshUsage.set(ipHash, next);
+    return next;
   }
 
   async addTurn(turn) {

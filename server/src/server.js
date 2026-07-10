@@ -6,6 +6,7 @@ import { DiscussionOrchestrator } from "./services/discussion-orchestrator.js";
 import { MeshGateway } from "./services/mesh-client.js";
 import { TavilySearchService } from "./services/internet-search.js";
 import { AuthService } from "./services/auth.js";
+import { GuestAccessService } from "./services/guest-access.js";
 
 assertRuntimeConfig();
 
@@ -35,6 +36,15 @@ const persistentOrchestrator = persistentStore
     })
   : null;
 const authService = new AuthService({ repository: persistentStore });
+const guestQuotaRepository = config.fakeMesh ? store : persistentStore;
+const guestAccessService = guestQuotaRepository
+  ? new GuestAccessService({
+      repository: guestQuotaRepository,
+      limit: config.guestMeshHitLimit,
+      ipHashSecret: config.guestIpHashSecret || (config.fakeMesh ? "fake-mesh-guest-quota" : ""),
+      clientIpSource: config.clientIpSource,
+    })
+  : null;
 
 setInterval(() => {
   store.deleteExpired().catch((error) => {
@@ -45,6 +55,13 @@ setInterval(() => {
   });
 }, 60 * 60 * 1000).unref();
 
-const app = await buildApp({ store, orchestrator, persistentStore, persistentOrchestrator, authService });
+const app = await buildApp({
+  store,
+  orchestrator,
+  persistentStore,
+  persistentOrchestrator,
+  authService,
+  guestAccessService,
+});
 
 await app.listen({ host: "0.0.0.0", port: config.port });

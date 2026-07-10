@@ -8,7 +8,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "npm run build && MESH_FAKE=true RATE_LIMIT_MAX=1000 PORT=4183 npm start",
+    command: "npm run build && MESH_FAKE=true RATE_LIMIT_MAX=1000 GUEST_IP_HASH_SECRET=e2e-guest-secret CLIENT_IP_SOURCE=railway PORT=4183 npm start",
     url: "http://127.0.0.1:4183",
     reuseExistingServer: false,
   },

@@ -1,0 +1,175 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  CONVERSATION_TITLE_MAX_LENGTH,
+  decodeConversationCursor,
+  deriveConversationTitle,
+  encodeConversationCursor,
+} from "./conversation-history.js";
+import { PrismaStore } from "./prisma-store.js";
+
+function conversationRow({ id, updatedAt, mode = "regular", question, count = 1 }) {
+  return {
+    id,
+    mode,
+    updatedAt: new Date(updatedAt),
+    _count: { discussions: count },
+    discussions: [{ question }],
+  };
+}
+
+describe("conversation history helpers", () => {
+  it("derives a compact title from the first question", () => {
+    expect(deriveConversationTitle("  What   should\nwe build?  ")).toBe("What should we build?");
+    expect(deriveConversationTitle(" ")).toBe("Untitled chat");
+
+    const title = deriveConversationTitle("x".repeat(CONVERSATION_TITLE_MAX_LENGTH + 20));
+    expect(title).toHaveLength(CONVERSATION_TITLE_MAX_LENGTH);
+    expect(title.endsWith("…")).toBe(true);
+  });
+
+  it("round-trips the stable updatedAt/id cursor and rejects malformed cursors", () => {
+    const encoded = encodeConversationCursor({ updatedAt: "2026-06-01T12:00:00.000Z", id: "chat-b" });
+    expect(decodeConversationCursor(encoded)).toEqual({
+      updatedAt: new Date("2026-06-01T12:00:00.000Z"),
+      id: "chat-b",
+    });
+    expect(() => decodeConversationCursor("not-a-cursor")).toThrow("Invalid conversation cursor");
+  });
+});
+
+describe("PrismaStore conversation history", () => {
+  it("returns owner-scoped, non-empty summaries with a stable next cursor", async () => {
+    const rows = [
+      conversationRow({
+        id: "chat-c",
+        updatedAt: "2026-06-03T00:00:00.000Z",
+        question: "  First   chat question ",
+        count: 3,
+      }),
+      conversationRow({
+        id: "chat-b",
+        updatedAt: "2026-06-02T00:00:00.000Z",
+        question: "Second chat question",
+        count: 2,
+      }),
+      conversationRow({
+        id: "chat-a",
+        updatedAt: "2026-06-01T00:00:00.000Z",
+        question: "Page two",
+      }),
+    ];
+    const prisma = {
+      conversation: { findMany: vi.fn().mockResolvedValue(rows) },
+      discussion: {
+        findMany: vi.fn().mockResolvedValue([
+          { conversationId: "chat-b", status: "running" },
+          { conversationId: "chat-b", status: "completed" },
+          { conversationId: "chat-c", status: "cancelled" },
+        ]),
+      },
+    };
+
+    const page = await new PrismaStore(prisma).listConversationsForUser("user-1", {
+      mode: "regular",
+      limit: 2,
+    });
+
+    expect(prisma.conversation.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        userId: "user-1",
+        mode: "regular",
+        discussions: { some: {} },
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 3,
+    }));
+    expect(page.items).toEqual([
+      {
+        id: "chat-c",
+        mode: "regular",
+        title: "First chat question",
+        updatedAt: "2026-06-03T00:00:00.000Z",
+        exchangeCount: 3,
+        latestStatus: "cancelled",
+      },
+      {
+        id: "chat-b",
+        mode: "regular",
+        title: "Second chat question",
+        updatedAt: "2026-06-02T00:00:00.000Z",
+        exchangeCount: 2,
+        latestStatus: "running",
+      },
+    ]);
+    expect(decodeConversationCursor(page.nextCursor)).toEqual({
+      updatedAt: new Date("2026-06-02T00:00:00.000Z"),
+      id: "chat-b",
+    });
+  });
+
+  it("applies both cursor keys and returns no next cursor on the final page", async () => {
+    const prisma = {
+      conversation: {
+        findMany: vi.fn().mockResolvedValue([
+          conversationRow({
+            id: "chat-a",
+            updatedAt: "2026-06-02T00:00:00.000Z",
+            question: "Last chat",
+          }),
+        ]),
+      },
+      discussion: { findMany: vi.fn().mockResolvedValue([{ conversationId: "chat-a", status: "completed" }]) },
+    };
+    const cursor = encodeConversationCursor({
+      updatedAt: "2026-06-02T00:00:00.000Z",
+      id: "chat-b",
+    });
+
+    const page = await new PrismaStore(prisma).listConversationsForUser("user-1", { limit: 10, cursor });
+
+    expect(prisma.conversation.findMany.mock.calls[0][0].where).toEqual({
+      userId: "user-1",
+      discussions: { some: {} },
+      OR: [
+        { updatedAt: { lt: new Date("2026-06-02T00:00:00.000Z") } },
+        { updatedAt: new Date("2026-06-02T00:00:00.000Z"), id: { lt: "chat-b" } },
+      ],
+    });
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it("gets snapshots and deletes conversations only through their owner", async () => {
+    const prisma = {
+      conversation: {
+        findFirst: vi.fn()
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: "chat-1",
+            userId: "user-1",
+            mode: "regular",
+            baseContext: "",
+            memory: "",
+            createdAt: new Date("2026-06-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+            expiresAt: null,
+          }),
+        deleteMany: vi.fn()
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 1 }),
+      },
+      discussion: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const store = new PrismaStore(prisma);
+
+    expect(await store.conversationSnapshotForUser("chat-1", "other-user")).toBeNull();
+    expect(await store.conversationSnapshotForUser("chat-1", "user-1")).toEqual({
+      conversation: expect.objectContaining({ id: "chat-1", userId: "user-1" }),
+      exchanges: [],
+    });
+    expect(await store.deleteConversationForUser("chat-1", "other-user")).toBe(false);
+    expect(await store.deleteConversationForUser("chat-1", "user-1")).toBe(true);
+    expect(prisma.conversation.deleteMany).toHaveBeenNthCalledWith(1, {
+      where: { id: "chat-1", userId: "other-user" },
+    });
+  });
+});

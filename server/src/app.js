@@ -3,10 +3,11 @@ import { fileURLToPath } from "node:url";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import fastify from "fastify";
+import fastify, { LogController } from "fastify";
 import staticPlugin from "@fastify/static";
 import { ZodError } from "zod";
 import { config } from "./config.js";
+import { accessRoutes } from "./routes/access.js";
 import { authRoutes } from "./routes/auth.js";
 import { discussionRoutes } from "./routes/discussions.js";
 import { AuthService } from "./services/auth.js";
@@ -18,10 +19,12 @@ export async function buildApp({
   orchestrator,
   persistentStore = null,
   persistentOrchestrator = null,
+  guestAccessService = null,
   authService = new AuthService(),
 }) {
   const app = fastify({
     logger: config.env === "test" ? false : { level: "info" },
+    logController: new LogController({ disableRequestLogging: true }),
     bodyLimit: 512 * 1024,
   });
 
@@ -47,6 +50,13 @@ export async function buildApp({
   await app.register(rateLimit, {
     max: config.rateLimitMax,
     timeWindow: "1 minute",
+    keyGenerator: (request) => {
+      try {
+        return guestAccessService?.identifyRequest(request).ipHash ?? request.ip;
+      } catch {
+        return request.ip;
+      }
+    },
   });
 
   app.setErrorHandler((error, request, reply) => {
@@ -76,7 +86,14 @@ export async function buildApp({
   await app.register(
     async (api) => {
       await authRoutes(api, { authService });
-      await discussionRoutes(api, { store, orchestrator, persistentStore, persistentOrchestrator });
+      await accessRoutes(api, { guestAccessService });
+      await discussionRoutes(api, {
+        store,
+        orchestrator,
+        persistentStore,
+        persistentOrchestrator,
+        guestAccessService,
+      });
     },
     { prefix: "/api" },
   );

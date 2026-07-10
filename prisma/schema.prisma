@@ -49,6 +49,7 @@ model Conversation {
 
   @@index([expiresAt], map: "conversations_expires_at_idx")
   @@index([userId, mode, updatedAt], map: "conversations_user_mode_updated_at_idx")
+  @@index([userId, updatedAt, id], map: "conversations_user_updated_id_idx")
   @@map("conversations")
 }
 
@@ -80,6 +81,15 @@ model AuthSession {
   @@index([userId], map: "auth_sessions_user_id_idx")
   @@index([expiresAt], map: "auth_sessions_expires_at_idx")
   @@map("auth_sessions")
+}
+
+model GuestMeshUsage {
+  ipHash       String   @id @map("ip_hash")
+  meshHitsUsed Int      @default(0) @map("mesh_hits_used")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("guest_mesh_usage")
 }
 
 model Turn {

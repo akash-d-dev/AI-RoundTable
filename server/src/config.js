@@ -14,6 +14,10 @@ export const config = {
   fakeMesh: process.env.MESH_FAKE === "true" || process.env.NODE_ENV === "test",
   retentionHours: Number(process.env.RETENTION_HOURS ?? 24),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 60),
+  guestMeshHitLimit: Number(process.env.GUEST_MESH_HIT_LIMIT ?? 10),
+  guestIpHashSecret: process.env.GUEST_IP_HASH_SECRET ?? "",
+  clientIpSource:
+    process.env.CLIENT_IP_SOURCE ?? (process.env.NODE_ENV === "production" ? "railway" : "socket"),
   appOrigin: process.env.APP_ORIGIN ?? (process.env.NODE_ENV === "production" ? "" : "http://localhost:5173"),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
