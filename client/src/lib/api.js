@@ -100,6 +100,11 @@ export async function getConversation(id) {
   return readJson(response);
 }
 
+export async function compactConversation(id) {
+  const response = await fetch(`/api/conversations/${id}/compact`, { method: "POST" });
+  return readJson(response);
+}
+
 export async function getActiveConversation(mode) {
   const response = await fetch(`/api/conversations/active/${mode}`);
   if (response.status === 404) return null;
@@ -137,6 +142,10 @@ export function openDiscussionEvents(id, handlers) {
     "brief_started",
     "brief_delta",
     "brief_completed",
+    "context_usage_updated",
+    "context_compaction_started",
+    "context_compaction_completed",
+    "context_compaction_failed",
     "discussion_completed",
     "discussion_failed",
     "discussion_cancelled",

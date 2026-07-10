@@ -43,6 +43,12 @@ model Conversation {
   title       String?
   baseContext String     @default("") @map("base_context")
   memory      String     @default("")
+  compactedThroughExchange Int       @default(0) @map("compacted_through_exchange")
+  contextTokens            Int       @default(0) @map("context_tokens")
+  compactedAt              DateTime? @map("compacted_at")
+  compactionCount          Int       @default(0) @map("compaction_count")
+  contextStatus            String    @default("ready") @map("context_status")
+  contextWarning           String?   @map("context_warning")
   createdAt   DateTime   @default(now()) @map("created_at")
   updatedAt   DateTime   @updatedAt @map("updated_at")
   expiresAt   DateTime?  @map("expires_at")

@@ -1,18 +1,16 @@
-import { PROMPT_LIMITS } from "../../../shared/contracts.js";
+import { shortModelName } from "../../../shared/model-labels.js";
 
-export function buildConversationHistory({ memory, exchanges }) {
+export function buildConversationHistory({ memory, exchanges, compactedThroughExchange = 0 }) {
+  const boundary = Math.max(compactedThroughExchange, inferLegacyCompactionBoundary(memory));
   const recent = exchanges
-    .filter((exchange) => ["completed", "cancelled"].includes(exchange.discussion.status))
-    .slice(-2)
-    .reverse()
+    .filter((exchange) => isTerminalExchange(exchange) && (exchange.discussion.exchangeIndex ?? 0) > boundary)
     .map(formatExchange)
     .join("\n\n");
-  const history = [memory, recent].filter(Boolean).join("\n\n");
-  return truncate(history, PROMPT_LIMITS.conversationHistory);
+  return [memory, recent].filter(Boolean).join("\n\n");
 }
 
-export function buildExchangeContext({ baseContext, memory, exchanges }) {
-  const history = buildConversationHistory({ memory, exchanges });
+export function buildExchangeContext({ baseContext, memory, exchanges, compactedThroughExchange = 0 }) {
+  const history = buildConversationHistory({ memory, exchanges, compactedThroughExchange });
   return [
     baseContext ? `User context:\n${baseContext}` : "",
     history ? `Conversation history:\n${history}` : "",
@@ -21,29 +19,25 @@ export function buildExchangeContext({ baseContext, memory, exchanges }) {
     .join("\n\n");
 }
 
-export function updateConversationMemory({ memory, discussion, turns, brief }) {
-  const outcome = brief?.payload?.outcome;
-  const fallback = turns
-    .filter(isSpokenTurn)
-    .map((turn) => `${turn.model}: ${formatTurn(turn)}`)
-    .filter(Boolean)
-    .join("\n");
-  const entry = [
-    `Exchange ${discussion.exchangeIndex}: ${discussion.question}`,
-    outcome || fallback,
-  ]
-    .filter(Boolean)
-    .join("\n");
-  return truncate([memory, entry].filter(Boolean).join("\n\n"), PROMPT_LIMITS.conversationMemory);
+export function inferLegacyCompactionBoundary(memory = "") {
+  let boundary = 0;
+  for (const match of String(memory).matchAll(/(?:^|\n)Exchange (\d+):/g)) {
+    boundary = Math.max(boundary, Number(match[1]));
+  }
+  return boundary;
 }
 
-function formatExchange(exchange) {
+export function formatExchange(exchange) {
   const { discussion, turns } = exchange;
   const messages = turns
     .filter(isSpokenTurn)
-    .map((turn) => `${turn.model}: ${formatTurn(turn)}`)
+    .map((turn) => `${shortModelName(turn.model)}: ${formatTurn(turn)}`)
     .filter(Boolean);
-  return [`Exchange ${discussion.exchangeIndex}`, `User: ${discussion.question}`, ...messages].join("\n");
+  return [`Exchange ${discussion.exchangeIndex}:`, `User: ${discussion.question}`, ...messages].join("\n");
+}
+
+export function isTerminalExchange(exchange) {
+  return ["completed", "cancelled"].includes(exchange.discussion.status);
 }
 
 function formatTurn(turn) {
@@ -61,10 +55,4 @@ function formatTurn(turn) {
 
 function isSpokenTurn(turn) {
   return turn.status === "completed" && !turn.payload?.refrained;
-}
-
-function truncate(text, maxLength) {
-  if (text.length <= maxLength) return text;
-  const marker = "[Earlier history trimmed]\n";
-  return `${marker}${text.slice(-(maxLength - marker.length))}`;
 }

@@ -47,14 +47,10 @@ test("Compare diagnostic startup is clearly labeled and keeps Internet tools ava
   await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
 });
 
-test("first visit follows the system theme and reacts until the user chooses", async ({ page }) => {
+test("first visit defaults to light regardless of the system theme", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
 
-  await expect(page.locator("html")).toHaveClass(/dark/);
-  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(27, 27, 27)");
-
-  await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await expect(page.locator("main")).toHaveCSS("background-color", "rgb(247, 246, 242)");
 });
@@ -72,10 +68,6 @@ test("guest can toggle and persist dark mode from the global menu", async ({ pag
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect(themeToggle).toHaveAttribute("aria-checked", "true");
   await expect(page.evaluate(() => localStorage.getItem("ai-council:theme:v1"))).resolves.toBe("dark");
-
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(page.locator("html")).toHaveClass(/dark/);
 
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -103,6 +95,59 @@ test("signed-in account menu shows avatar fallback, theme, and logout", async ({
 
   await expect.poll(() => logouts).toEqual(["logout"]);
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+});
+
+test("context tracker shows usage and manually compacts a saved chat", async ({ page }) => {
+  const compactions = [];
+  await mockSignedInApis(page, [], [], [], compactions);
+  await page.goto("/regular/regular-1");
+
+  const tracker = page.getByRole("button", { name: "Context window 26% used" });
+  await expect(tracker).toBeVisible();
+  await tracker.click();
+  await expect(page.getByText("26% used (74% left)")).toBeVisible();
+  await expect(page.getByText("26k / 100k estimated tokens")).toBeVisible();
+  await page.getByRole("button", { name: "Compact now" }).click();
+
+  await expect.poll(() => compactions).toEqual(["regular-1"]);
+  await expect(page.getByRole("button", { name: "Context window 10% used" })).toBeVisible();
+});
+
+test("popup completion automatically updates the navbar and shows sign-in progress", async ({ page }) => {
+  let signedIn = false;
+  const user = { id: "popup-user", email: "popup@example.com", displayName: "Popup User", avatarUrl: null };
+
+  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: signedIn ? user : null } }));
+  await page.route("**/api/access", (route) => route.fulfill({
+    json: signedIn
+      ? { authenticated: true, allowedModes: ["regular", "auditable"], tools: { internet: true }, quota: null }
+      : { authenticated: false, allowedModes: ["regular"], tools: { internet: false }, quota: { limit: 10, used: 0, remaining: 10 } },
+  }));
+  await page.route("**/api/user/context", (route) => route.fulfill({ json: { regular: "", auditable: "" } }));
+  await page.route(/\/api\/conversations\?.*/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await page.context().route("**/api/auth/google", (route) => {
+    signedIn = true;
+    return route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><title>Google sign-in</title><p>Completing sign-in...</p><script>
+        setTimeout(() => {
+          localStorage.setItem("ai-council:auth:event:v1", JSON.stringify({ type: "ai-council:auth", ok: true, nonce: Date.now() }));
+          window.close();
+        }, 500);
+      </script>`,
+    });
+  });
+  await page.goto("/");
+
+  const popupPromise = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByLabel("Signing in")).toBeVisible();
+  const popup = await popupPromise;
+
+  await expect(page.getByRole("button", { name: "Open account menu for Popup User" })).toBeVisible();
+  await expect(page.getByLabel("Signing in")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Log in" })).toHaveCount(0);
+  await popup.close();
 });
 
 test("guest can create a regular free debate with the atomic first-send flow", async ({ page }) => {
@@ -512,11 +557,23 @@ async function stubLoginPopup(page) {
   });
 }
 
-async function mockSignedInApis(page, starts, deletes = [], logouts = []) {
+async function mockSignedInApis(page, starts, deletes = [], logouts = [], compactions = []) {
   const user = { id: "user-1", email: "user@example.com", displayName: "Demo User", avatarUrl: null };
   const histories = {
     regular: [{ id: "regular-1", mode: "regular", title: "Regular saved chat", updatedAt: "2026-07-10T10:00:00.000Z", exchangeCount: 1, latestStatus: "completed" }],
     auditable: [{ id: "auditable-1", mode: "auditable", title: "Auditable saved chat", updatedAt: "2026-07-10T11:00:00.000Z", exchangeCount: 1, latestStatus: "completed" }],
+  };
+  const contextUsage = {
+    usedTokens: 26_000,
+    limitTokens: 100_000,
+    percentUsed: 26,
+    remainingTokens: 74_000,
+    estimated: true,
+    autoCompactAt: 80_000,
+    compactedAt: null,
+    compactionCount: 0,
+    canCompact: true,
+    status: "ready",
   };
 
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user } }));
@@ -542,7 +599,20 @@ async function mockSignedInApis(page, starts, deletes = [], logouts = []) {
       histories[mode] = histories[mode].filter((item) => item.id !== id);
       return route.fulfill({ json: { ok: true } });
     }
-    return route.fulfill({ json: snapshot({ id, mode, question: `Saved ${mode} question`, status: "completed" }) });
+    return route.fulfill({ json: snapshot({ id, mode, question: `Saved ${mode} question`, status: "completed", contextUsage }) });
+  });
+  await page.route(/\/api\/conversations\/(regular-1|auditable-1)\/compact$/, (route) => {
+    const id = route.request().url().split("/").at(-2);
+    compactions.push(id);
+    Object.assign(contextUsage, {
+      usedTokens: 10_000,
+      percentUsed: 10,
+      remainingTokens: 90_000,
+      compactedAt: "2026-07-11T10:00:00.000Z",
+      compactionCount: 1,
+    });
+    const mode = id.startsWith("regular") ? "regular" : "auditable";
+    return route.fulfill({ json: snapshot({ id, mode, question: `Saved ${mode} question`, status: "completed", contextUsage }) });
   });
   await page.route("**/api/conversations/start", async (route) => {
     const payload = route.request().postDataJSON();
@@ -558,9 +628,9 @@ async function mockSignedInApis(page, starts, deletes = [], logouts = []) {
   });
 }
 
-function snapshot({ id, mode, question, status }) {
+function snapshot({ id, mode, question, status, contextUsage = null }) {
   return {
-    conversation: { id, mode, baseContext: "", memory: "" },
+    conversation: { id, mode, baseContext: "", memory: "", ...(contextUsage ? { contextUsage: { ...contextUsage } } : {}) },
     exchanges: [{
       discussion: {
         id: `${id}-discussion`,

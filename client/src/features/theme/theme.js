@@ -15,17 +15,8 @@ export function readStoredTheme(storage) {
   }
 }
 
-export function preferredTheme(mediaMatcher) {
-  try {
-    const target = mediaMatcher === undefined ? globalThis.matchMedia : mediaMatcher;
-    return typeof target === "function" && target("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
-
-export function resolveTheme({ storage, matchMedia } = {}) {
-  return readStoredTheme(storage) ?? preferredTheme(matchMedia);
+export function resolveTheme({ storage } = {}) {
+  return readStoredTheme(storage) ?? "light";
 }
 
 export function applyTheme(theme, root = globalThis.document?.documentElement) {

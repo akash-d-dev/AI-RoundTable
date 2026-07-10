@@ -115,10 +115,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
         </div>
       ) : null}
       {brief || (liveBrief?.content && mode === "regular") ? (
-        <SummaryBlock
-          brief={brief ?? { status: liveBrief.status, payload: emptyBriefPayload(liveBrief.content) }}
-          mode={mode}
-        />
+        <section className="space-y-3">
+          <StageMarker label={summaryStageLabel(brief, liveBrief, mode)} />
+          <SummaryBlock
+            brief={brief ?? { status: liveBrief.status, payload: emptyBriefPayload(liveBrief.content) }}
+            mode={mode}
+          />
+        </section>
       ) : null}
       {discussion.status === "cancelled" ? (
         <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs font-semibold text-tertiary">
@@ -146,6 +149,14 @@ function emptyBriefPayload(outcome) {
     opinionChanges: [],
     invalidItems: [],
   };
+}
+
+function summaryStageLabel(brief, liveBrief, mode) {
+  if (mode === "auditable") return "Auditable summary";
+  const status = brief?.status ?? liveBrief?.status;
+  if (status === "streaming") return "Writing summary";
+  if (status === "stopped") return "Summary stopped";
+  return "Final summary";
 }
 
 function buildRoundGroups(turns, mode) {

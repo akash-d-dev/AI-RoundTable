@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildConversationHistory, updateConversationMemory } from "./conversation-history.js";
+import { buildConversationHistory, inferLegacyCompactionBoundary } from "./conversation-history.js";
 
 describe("conversation history", () => {
-  it("keeps prior model identities and only the two newest exchanges", () => {
+  it("keeps every uncompacted exchange with navbar model names", () => {
     const history = buildConversationHistory({
       memory: "Older decision: favor a focused MVP.",
       exchanges: [
@@ -13,50 +13,42 @@ describe("conversation history", () => {
     });
 
     expect(history).toContain("Older decision: favor a focused MVP.");
-    expect(history).toContain("mistral/mistral-large-3-675b-instruct: Latest answer.");
-    expect(history).toContain("amazon/nova-micro-v1: Second answer.");
-    expect(history).not.toContain("Old answer.");
+    expect(history).toContain("Mistral Large 3: Latest answer.");
+    expect(history).toContain("Nova Micro: Second answer.");
+    expect(history).toContain("GPT Mini: Old answer.");
   });
 
-  it("caps rolling memory while retaining the newest exchange", () => {
-    const memory = updateConversationMemory({
-      memory: "x".repeat(4_000),
-      discussion: { exchangeIndex: 4, question: "What should we do next?" },
-      turns: [{ model: "openai/gpt-4o-mini", status: "completed", payload: { text: "Use the recent evidence." } }],
-      brief: null,
+  it("includes only exchanges newer than the compacted boundary", () => {
+    const history = buildConversationHistory({
+      memory: "Summary of exchanges one and two.",
+      compactedThroughExchange: 2,
+      exchanges: [
+        exchange(1, "first", "openai/gpt-4o-mini", "First answer."),
+        exchange(2, "second", "amazon/nova-micro-v1", "Second answer."),
+        exchange(3, "third", "google/gemini-2.5-flash", "Third answer."),
+      ],
     });
 
-    expect(memory.length).toBeLessThanOrEqual(4_000);
-    expect(memory).toContain("What should we do next?");
+    expect(history).toContain("Summary of exchanges one and two.");
+    expect(history).toContain("Third answer.");
+    expect(history).not.toContain("First answer.");
+    expect(history).not.toContain("Second answer.");
   });
 
-  it("excludes refrain placeholders from history and rolling memory", () => {
+  it("infers the highest summarized exchange from legacy memory", () => {
+    expect(inferLegacyCompactionBoundary("Exchange 1:\nA\n\nExchange 4:\nB")).toBe(4);
+    expect(inferLegacyCompactionBoundary("No exchange markers")).toBe(0);
+  });
+
+  it("excludes refrained turns but keeps a stopped user message", () => {
     const refrain = { model: "openai/gpt-4o-mini", status: "completed", payload: { text: "", refrained: true } };
     const history = buildConversationHistory({
       memory: "",
-      exchanges: [{ discussion: { exchangeIndex: 1, question: "Continue?", status: "completed" }, turns: [refrain] }],
-    });
-    const memory = updateConversationMemory({
-      memory: "",
-      discussion: { exchangeIndex: 1, question: "Continue?" },
-      turns: [refrain],
-      brief: null,
-    });
-
-    expect(history).not.toContain("openai/gpt-4o-mini:");
-    expect(memory).not.toContain("openai/gpt-4o-mini:");
-  });
-
-  it("keeps a stopped user message even when no model completed a reply", () => {
-    const history = buildConversationHistory({
-      memory: "",
-      exchanges: [{
-        discussion: { exchangeIndex: 1, question: "Stopped before any reply", status: "cancelled" },
-        turns: [],
-      }],
+      exchanges: [{ discussion: { exchangeIndex: 1, question: "Stopped before any reply", status: "cancelled" }, turns: [refrain] }],
     });
 
     expect(history).toContain("User: Stopped before any reply");
+    expect(history).not.toContain("GPT Mini:");
   });
 });
 

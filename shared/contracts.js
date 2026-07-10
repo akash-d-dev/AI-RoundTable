@@ -18,10 +18,15 @@ export const CONVERSATION_HISTORY_LIMITS = {
 export const PROMPT_LIMITS = {
   question: 2_000,
   context: 16_000,
-  conversationHistory: 12_000,
-  conversationMemory: 4_000,
   maxTokens: 1_100,
-  regularMaxTokens: 1_600,
+  regularMaxTokens: 3_200,
+};
+
+export const CONTEXT_WINDOW = {
+  limitTokens: 100_000,
+  autoCompactAt: 80_000,
+  compactTarget: 50_000,
+  hardLimit: 95_000,
 };
 
 export const CONVERSATION_TITLE_LIMIT = 100;

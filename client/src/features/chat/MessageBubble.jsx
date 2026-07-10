@@ -10,20 +10,27 @@ export function UserBubble({ text }) {
   );
 }
 
-export function StageMarker({ label, collapsed, onToggle }) {
+export function StageMarker({ label, collapsed = false, onToggle }) {
+  const pillClass =
+    "inline-flex items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-tertiary";
+
   return (
     <div className="flex items-center gap-2 py-1">
       <div className="h-px flex-1 bg-line" />
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={!collapsed}
-        aria-label={`${collapsed ? "Expand" : "Collapse"} ${label}`}
-        className="focus-ring inline-flex items-center gap-1.5 rounded-full border border-line bg-elevated px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-tertiary transition hover:border-line-strong hover:text-secondary"
-      >
-        {label}
-        <span aria-hidden="true" className="text-sm leading-none">{collapsed ? "+" : "−"}</span>
-      </button>
+      {onToggle ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? "Expand" : "Collapse"} ${label}`}
+          className={`focus-ring ${pillClass} transition hover:border-line-strong hover:text-secondary`}
+        >
+          {label}
+          <span aria-hidden="true" className="text-sm leading-none">{collapsed ? "+" : "−"}</span>
+        </button>
+      ) : (
+        <span className={pillClass}>{label}</span>
+      )}
       <div className="h-px flex-1 bg-line" />
     </div>
   );

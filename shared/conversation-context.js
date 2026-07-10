@@ -1,4 +1,5 @@
 import { PROMPT_LIMITS } from "./contracts.js";
+import { shortModelName } from "./model-labels.js";
 
 export function appendDiscussionToContext(context, snapshot) {
   const transcript = buildTranscript(snapshot);
@@ -17,7 +18,7 @@ function buildTranscript(snapshot) {
     .filter((turn) => turn.status === "completed" && !turn.payload?.refrained)
     .map((turn) => {
       const text = formatTurn(turn);
-      return text?.trim() ? `${turn.model}: ${text.trim()}` : "";
+      return text?.trim() ? `${shortModelName(turn.model)}: ${text.trim()}` : "";
     })
     .filter(Boolean);
 

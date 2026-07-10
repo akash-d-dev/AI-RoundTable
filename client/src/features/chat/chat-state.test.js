@@ -223,4 +223,31 @@ describe("chat state", () => {
     expect(completed.liveTurns["discussion-1"]["turn-1"]).toBeUndefined();
     expect(completed.conversation.exchanges[0].turns[0].content).toBe("Hello world");
   });
+
+  it("applies context usage and compaction lifecycle events", () => {
+    const workspace = {
+      ...createChatState().workspaces.regular,
+      conversationId: "conversation-1",
+      conversation: {
+        conversation: { id: "conversation-1", contextUsage: { usedTokens: 10_000, status: "ready" } },
+        exchanges: [{ discussion: { id: "discussion-1", status: "running" }, turns: [], brief: null }],
+      },
+    };
+    const started = applyStreamEvent(workspace, "discussion-1", {
+      type: "context_compaction_started",
+      data: { contextUsage: { usedTokens: 82_000, status: "compacting" } },
+    });
+    const completed = applyStreamEvent(started, "discussion-1", {
+      type: "context_compaction_completed",
+      data: { contextUsage: { usedTokens: 42_000, status: "ready", compactionCount: 1 } },
+    });
+    const warned = applyStreamEvent(completed, "discussion-1", {
+      type: "context_compaction_failed",
+      data: { error: "Summarizer unavailable" },
+    });
+
+    expect(started.conversation.conversation.contextUsage).toMatchObject({ usedTokens: 82_000, status: "compacting" });
+    expect(completed.conversation.conversation.contextUsage).toMatchObject({ usedTokens: 42_000, compactionCount: 1 });
+    expect(warned.conversation.conversation.contextUsage).toMatchObject({ status: "warning", warning: "Summarizer unavailable" });
+  });
 });

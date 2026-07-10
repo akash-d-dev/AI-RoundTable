@@ -215,6 +215,32 @@ export function applyStreamEvent(workspace, discussionId, event) {
       liveBriefs: omitKey(workspace.liveBriefs, discussionId),
     }, discussionId, (current) => ({ ...current, brief: event.data.brief }));
   }
+  if (["context_usage_updated", "context_compaction_started", "context_compaction_completed"].includes(event.type)) {
+    if (!event.data.contextUsage || !workspace.conversation?.conversation) return workspace;
+    return {
+      ...workspace,
+      conversation: {
+        ...workspace.conversation,
+        conversation: {
+          ...workspace.conversation.conversation,
+          contextUsage: event.data.contextUsage,
+        },
+      },
+    };
+  }
+  if (event.type === "context_compaction_failed" && workspace.conversation?.conversation) {
+    const currentUsage = workspace.conversation.conversation.contextUsage ?? {};
+    return {
+      ...workspace,
+      conversation: {
+        ...workspace.conversation,
+        conversation: {
+          ...workspace.conversation.conversation,
+          contextUsage: { ...currentUsage, status: "warning", warning: event.data.error },
+        },
+      },
+    };
+  }
   const terminalStatus = {
     discussion_completed: "completed",
     discussion_cancelled: "cancelled",

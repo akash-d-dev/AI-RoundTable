@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { regularTurnPayloadSchema, turnPayloadSchema } from "../../../shared/contracts.js";
+import { CONTEXT_WINDOW, regularTurnPayloadSchema, turnPayloadSchema } from "../../../shared/contracts.js";
 import {
   buildCritiqueMessages,
   buildRegularDebateMessages,
@@ -8,9 +8,15 @@ import {
   isRefrainResponse,
   REFRAIN_TOKEN,
 } from "../prompts/participant.js";
+import { shortModelName } from "../../../shared/model-labels.js";
 import { compactError, safeJsonParse } from "./json.js";
 import { OrganizerService } from "./organizer.js";
-import { buildExchangeContext, updateConversationMemory } from "./conversation-history.js";
+import { buildExchangeContext } from "./conversation-history.js";
+import {
+  assertPromptFits,
+  ContextCompactionService,
+  projectedExchangeTokens,
+} from "./context-window.js";
 import { TavilySearchService } from "./internet-search.js";
 import { ToolCallingService } from "./tool-calling.js";
 import { config } from "../config.js";
@@ -32,6 +38,11 @@ export class DiscussionOrchestrator {
         }),
     });
     this.organizer = new OrganizerService(meshGateway, this.toolCallingService);
+    this.contextCompaction = new ContextCompactionService({
+      store,
+      meshGateway,
+      organizerModel: config.organizerModel,
+    });
     this.retentionHours = retentionHours;
     this.abortControllers = new Map();
     this.stoppedDiscussionIds = new Set();
@@ -102,29 +113,69 @@ export class DiscussionOrchestrator {
   async createConversation({ mode, context, userId = null }) {
     const now = new Date();
     const expiresAt = userId ? null : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
-    return this.store.createConversation({
+    const conversation = await this.store.createConversation({
       id: randomUUID(),
       mode,
       title: null,
       userId,
       baseContext: context,
       memory: "",
+      compactedThroughExchange: 0,
+      contextTokens: 0,
+      compactedAt: null,
+      compactionCount: 0,
+      contextStatus: "ready",
+      contextWarning: null,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       expiresAt: expiresAt?.toISOString() ?? null,
     });
+    return this.contextCompaction.refresh(conversation.id);
   }
 
   async createExchange({ conversationId, question, context, models, rounds, tools }) {
-    const conversation = await this.store.getConversation(conversationId);
+    let conversation = await this.store.getConversation(conversationId);
     if (!conversation) return null;
+    const baseContext = context ?? conversation.baseContext;
+    const contextAdjustment = Math.ceil((baseContext.length - conversation.baseContext.length) / 3);
 
-    const snapshot = await this.store.conversationSnapshot(conversationId);
+    await this.contextCompaction.refresh(conversationId);
+    let snapshot = await this.store.conversationSnapshot(conversationId);
+    conversation = snapshot.conversation;
+    let projectedTokens = projectedExchangeTokens({
+      currentTokens: snapshot.conversation.contextUsage.usedTokens + contextAdjustment,
+      question,
+      models,
+      rounds,
+      mode: conversation.mode,
+    });
+    if (conversation.userId && projectedTokens >= CONTEXT_WINDOW.autoCompactAt) {
+      await this.contextCompaction.compact(conversationId, { force: true });
+      snapshot = await this.store.conversationSnapshot(conversationId);
+      conversation = snapshot.conversation;
+      projectedTokens = projectedExchangeTokens({
+        currentTokens: conversation.contextUsage.usedTokens + contextAdjustment,
+        question,
+        models,
+        rounds,
+        mode: conversation.mode,
+      });
+    }
+    if (projectedTokens >= CONTEXT_WINDOW.hardLimit) {
+      const error = new Error("This exchange would exceed the 100k context window. Reduce the number of models or rounds, or compact the chat.");
+      error.code = "CONTEXT_WINDOW_EXCEEDED";
+      error.statusCode = 409;
+      throw error;
+    }
+
     const exchangeIndex = snapshot.exchanges.length + 1;
     const now = new Date();
     const expiresAt = conversation.userId ? null : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000).toISOString();
-    const baseContext = context ?? conversation.baseContext;
-    await this.store.updateConversation(conversationId, expiresAt ? { baseContext, expiresAt } : { baseContext });
+    const contextTokens = Math.max(0, conversation.contextUsage.usedTokens + contextAdjustment);
+    await this.store.updateConversation(
+      conversationId,
+      expiresAt ? { baseContext, contextTokens, expiresAt } : { baseContext, contextTokens },
+    );
 
     return this.create({
       question,
@@ -132,6 +183,7 @@ export class DiscussionOrchestrator {
         baseContext,
         memory: conversation.memory,
         exchanges: snapshot.exchanges,
+        compactedThroughExchange: conversation.compactedThroughExchange,
       }),
       mode: conversation.mode,
       models,
@@ -142,6 +194,18 @@ export class DiscussionOrchestrator {
       expiresAt,
       userId: conversation.userId ?? null,
     });
+  }
+
+  async compactConversation(conversationId, signal) {
+    const discussions = await this.store.listDiscussionsByConversation(conversationId);
+    if (discussions.some((discussion) => ["queued", "running"].includes(discussion.status))) {
+      const error = new Error("Wait for the active discussion to finish before compacting context.");
+      error.code = "DISCUSSION_ACTIVE";
+      error.statusCode = 409;
+      throw error;
+    }
+    await this.contextCompaction.compact(conversationId, { force: true, signal });
+    return this.store.conversationSnapshot(conversationId);
   }
 
   async cancel(discussionId) {
@@ -234,10 +298,18 @@ export class DiscussionOrchestrator {
     const savedBrief = await this.store.saveBrief(discussionId, "completed", brief);
     this.activeBriefStreams.delete(discussionId);
     this.throwIfStopped(discussionId, signal);
-    await this.refreshConversationMemory(discussionId);
-    this.throwIfStopped(discussionId, signal);
     await this.store.addEvent(discussionId, "brief_completed", { brief: savedBrief });
     await this.store.updateDiscussion(discussionId, { status: "completed", completionReason, endedAtRound });
+    const contextConversation = await (discussion.userId
+      ? this.contextCompaction.maybeCompact(discussion.conversationId, { discussionId, signal })
+      : this.contextCompaction.refresh(discussion.conversationId))
+      .catch(() => this.contextCompaction.refresh(discussion.conversationId));
+    if (contextConversation?.contextUsage) {
+      await this.store.addEvent(discussionId, "context_usage_updated", {
+        contextUsage: contextConversation.contextUsage,
+      });
+    }
+    this.throwIfStopped(discussionId, signal);
     await this.store.addEvent(discussionId, "discussion_completed", { completionReason, endedAtRound });
   }
 
@@ -259,13 +331,13 @@ export class DiscussionOrchestrator {
               ? buildRegularRoundZeroMessages({
                   question: discussion.question,
                   context: discussion.context,
-                  model,
+                  model: shortModelName(model),
                   internetEnabled: true,
                 })
               : buildRoundZeroMessages({
                   question: discussion.question,
                   context: discussion.context,
-                  alias,
+                  alias: shortModelName(model),
                   internetEnabled: true,
                 });
           try {
@@ -307,20 +379,21 @@ export class DiscussionOrchestrator {
     let rows;
     try {
       const compare = this.meshGateway.compareInitialStream?.bind(this.meshGateway) ?? this.meshGateway.compareInitial.bind(this.meshGateway);
+      const messages = discussion.mode === "regular"
+        ? buildRegularRoundZeroMessages({
+            question: discussion.question,
+            context: discussion.context,
+            model: "each selected model",
+          })
+        : buildRoundZeroMessages({
+            question: discussion.question,
+            context: discussion.context,
+            alias: "independent participant",
+          });
+      assertPromptFits(messages, discussion.mode);
       rows = await compare({
         models: discussion.models,
-        messages:
-          discussion.mode === "regular"
-            ? buildRegularRoundZeroMessages({
-                question: discussion.question,
-                context: discussion.context,
-                model: "each selected model",
-              })
-            : buildRoundZeroMessages({
-                question: discussion.question,
-                context: discussion.context,
-                alias: "independent participant",
-              }),
+        messages,
         mode: discussion.mode,
         signal,
         onDelta: (model, delta) => this.appendTurnDelta(discussion, draftsByModel.get(model), delta),
@@ -355,7 +428,7 @@ export class DiscussionOrchestrator {
             ? buildRegularDebateMessages({
                 question: discussion.question,
                 context: discussion.context,
-                model,
+                model: shortModelName(model),
                 round,
                 priorTurns: completedTurns,
                 internetEnabled: Boolean(discussion.tools?.internet),
@@ -363,7 +436,7 @@ export class DiscussionOrchestrator {
             : buildCritiqueMessages({
                 question: discussion.question,
                 context: discussion.context,
-                alias,
+                alias: shortModelName(model),
                 round,
                 remainingRounds: discussion.rounds - round,
                 ownTurns: completedTurns.filter((turn) => turn.model === model),
@@ -437,6 +510,7 @@ export class DiscussionOrchestrator {
   }
 
   async completeParticipant({ discussion, model, messages, round, phase, signal, onDelta }) {
+    assertPromptFits(messages, discussion.mode);
     if (discussion.tools?.internet) {
       return this.toolCallingService.stream({
         model,
@@ -584,29 +658,6 @@ export class DiscussionOrchestrator {
 
     await this.store.updateDiscussion(discussionId, { status: "failed", error: message });
     await this.store.addEvent(discussionId, "discussion_failed", { error: message });
-  }
-
-  async refreshConversationMemory(discussionId) {
-    const discussion = await this.store.getDiscussion(discussionId);
-    if (!discussion?.conversationId) return;
-    const conversation = await this.store.getConversation(discussion.conversationId);
-    if (!conversation) return;
-    const snapshot = await this.store.conversationSnapshot(discussion.conversationId);
-    const archivedExchange = snapshot?.exchanges.at(-3);
-    const expiresAt = conversation.userId ? null : new Date(Date.now() + this.retentionHours * 60 * 60 * 1000).toISOString();
-    if (!archivedExchange || conversation.memory.includes(`Exchange ${archivedExchange.discussion.exchangeIndex}:`)) {
-      await this.store.updateConversation(discussion.conversationId, expiresAt ? { expiresAt } : {});
-      return;
-    }
-    await this.store.updateConversation(discussion.conversationId, {
-      memory: updateConversationMemory({
-        memory: conversation.memory,
-        discussion: archivedExchange.discussion,
-        turns: archivedExchange.turns,
-        brief: archivedExchange.brief,
-      }),
-      ...(expiresAt ? { expiresAt } : {}),
-    });
   }
 
   isStopped(discussionId, signal) {

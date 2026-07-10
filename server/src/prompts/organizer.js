@@ -1,3 +1,5 @@
+import { shortModelName } from "../../../shared/model-labels.js";
+
 export function buildOrganizerMessages({ question, context, turns, internetEnabled = false }) {
   return [
     {
@@ -20,8 +22,7 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
         context,
         turns: turns.map((turn) => ({
           turnId: turn.id,
-          alias: turn.alias,
-          model: turn.model,
+          model: shortModelName(turn.model),
           round: turn.round,
           phase: turn.phase,
           status: turn.status,
@@ -59,7 +60,7 @@ export function buildRegularOrganizerMessages({ question, context, turns, intern
         `Question: ${question}`,
         context ? `Context: ${context}` : "",
         "Debate transcript:",
-        turns.map((turn) => `${turn.model} (round ${turn.round}):\n${turn.content}`).join("\n\n"),
+        turns.map((turn) => `${shortModelName(turn.model)} (round ${turn.round}):\n${turn.content}`).join("\n\n"),
       ]
         .filter(Boolean)
         .join("\n\n"),

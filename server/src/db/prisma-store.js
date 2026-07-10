@@ -7,6 +7,7 @@ import {
   encodeConversationCursor,
   normalizeHistoryLimit,
 } from "./conversation-history.js";
+import { withContextUsage } from "../services/context-window.js";
 
 const DEFAULT_TOOLS = { internet: false };
 
@@ -45,6 +46,12 @@ function toConversation(row) {
     title: row.title ?? null,
     baseContext: row.baseContext,
     memory: row.memory,
+    compactedThroughExchange: row.compactedThroughExchange ?? 0,
+    contextTokens: row.contextTokens ?? 0,
+    compactedAt: toIso(row.compactedAt),
+    compactionCount: row.compactionCount ?? 0,
+    contextStatus: row.contextStatus ?? "ready",
+    contextWarning: row.contextWarning ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     userId: row.userId,
@@ -160,6 +167,12 @@ export class PrismaStore {
         title: conversation.title ?? null,
         baseContext: conversation.baseContext,
         memory: conversation.memory ?? "",
+        compactedThroughExchange: conversation.compactedThroughExchange ?? 0,
+        contextTokens: conversation.contextTokens ?? 0,
+        compactedAt: conversation.compactedAt ? new Date(conversation.compactedAt) : null,
+        compactionCount: conversation.compactionCount ?? 0,
+        contextStatus: conversation.contextStatus ?? "ready",
+        contextWarning: conversation.contextWarning ?? null,
         createdAt: new Date(conversation.createdAt),
         updatedAt: new Date(conversation.updatedAt),
         expiresAt: conversation.expiresAt ? new Date(conversation.expiresAt) : null,
@@ -180,10 +193,8 @@ export class PrismaStore {
     const conversation = await this.getConversationForUser(conversationId, userId);
     if (!conversation) return null;
     const discussions = await this.listDiscussionsByConversation(conversationId);
-    return {
-      conversation,
-      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
-    };
+    const exchanges = await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id)));
+    return { conversation: withContextUsage(conversation, exchanges), exchanges };
   }
 
   async listConversationsForUser(userId, { mode = null, limit = 20, cursor = null } = {}) {
@@ -278,6 +289,14 @@ export class PrismaStore {
         ...(Object.hasOwn(patch, "title") ? { title: patch.title } : {}),
         baseContext: patch.baseContext ?? current.baseContext,
         memory: patch.memory ?? current.memory,
+        compactedThroughExchange: patch.compactedThroughExchange ?? current.compactedThroughExchange,
+        contextTokens: patch.contextTokens ?? current.contextTokens,
+        compactedAt: Object.hasOwn(patch, "compactedAt")
+          ? (patch.compactedAt ? new Date(patch.compactedAt) : null)
+          : current.compactedAt,
+        compactionCount: patch.compactionCount ?? current.compactionCount,
+        contextStatus: patch.contextStatus ?? current.contextStatus,
+        contextWarning: Object.hasOwn(patch, "contextWarning") ? patch.contextWarning : current.contextWarning,
         expiresAt: Object.hasOwn(patch, "expiresAt")
           ? (patch.expiresAt ? new Date(patch.expiresAt) : null)
           : current.expiresAt,
@@ -298,10 +317,8 @@ export class PrismaStore {
     const conversation = await this.getConversation(conversationId);
     if (!conversation) return null;
     const discussions = await this.listDiscussionsByConversation(conversationId);
-    return {
-      conversation,
-      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
-    };
+    const exchanges = await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id)));
+    return { conversation: withContextUsage(conversation, exchanges), exchanges };
   }
 
   async updateDiscussion(id, patch) {

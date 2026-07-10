@@ -1,3 +1,5 @@
+import { shortModelName } from "../../../shared/model-labels.js";
+
 export function buildRoundZeroMessages({ question, context, alias, internetEnabled = false }) {
   return [
     {
@@ -68,6 +70,7 @@ export function buildRegularRoundZeroMessages({ question, context, model, intern
       content: [
         `You are ${model} in a free-form multi-model debate.`,
         "Answer freely. Be sharp, opinionated, and useful. No JSON.",
+        "Keep the response under 700 words and finish every thought and conclusion.",
         "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
         ...(internetEnabled ? [internetToolInstruction()] : []),
@@ -92,6 +95,7 @@ export function buildRegularDebateMessages({ question, context, model, round, pr
       content: [
         `You are ${model} in round ${round} of a free-form multi-model debate.`,
         "React to the other models, argue your case, joke lightly if natural, and change your mind if convinced.",
+        "Keep the response under 700 words and finish every thought and conclusion.",
         refrainInstruction(),
         "Do not force a structure or return JSON.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
@@ -124,7 +128,7 @@ function refrainInstruction() {
 
 function formatRegularTurn(turn) {
   const content = turn.payload?.refrained ? "[Refrained from speaking this round]" : turn.content;
-  return `${turn.model} (round ${turn.round}):\n${content}`;
+  return `${shortModelName(turn.model)} (round ${turn.round}):\n${content}`;
 }
 
 function internetToolInstruction() {
@@ -134,7 +138,7 @@ function internetToolInstruction() {
 function publicTurn(turn) {
   return {
     turnId: turn.id,
-    alias: turn.alias,
+    model: shortModelName(turn.model),
     round: turn.round,
     refrained: Boolean(turn.payload?.refrained),
     position: turn.payload?.position ?? turn.content,

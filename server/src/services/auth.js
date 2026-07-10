@@ -74,7 +74,7 @@ function popupPage({ ok, origin, message, user }) {
     ...(user ? { user } : {}),
   }).replaceAll("<", "\\u003c");
   const targetOrigin = JSON.stringify(origin).replaceAll("<", "\\u003c");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${ok ? "Signed in" : "Sign in failed"}</title></head><body><script>window.opener?.postMessage(${event}, ${targetOrigin});window.close();</script><p>${ok ? "Signed in. You can close this window." : "Sign in failed. You can close this window."}</p></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${ok ? "Signed in" : "Sign in failed"}</title></head><body><script>const event=${event};window.opener?.postMessage(event,${targetOrigin});const channel="BroadcastChannel"in window?new BroadcastChannel("ai-council:auth:v1"):null;channel?.postMessage(event);try{localStorage.setItem("ai-council:auth:event:v1",JSON.stringify({type:event.type,ok:event.ok,message:event.message,nonce:Date.now()}))}catch{}setTimeout(()=>{channel?.close();window.close()},50);</script><p>${ok ? "Signed in. You can close this window." : "Sign in failed. You can close this window."}</p></body></html>`;
 }
 
 /**

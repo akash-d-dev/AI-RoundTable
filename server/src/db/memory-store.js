@@ -5,6 +5,7 @@ import {
   encodeConversationCursor,
   normalizeHistoryLimit,
 } from "./conversation-history.js";
+import { withContextUsage } from "../services/context-window.js";
 
 export class MemoryStore {
   constructor() {
@@ -70,10 +71,8 @@ export class MemoryStore {
     const conversation = await this.getConversationForUser(conversationId, userId);
     if (!conversation) return null;
     const discussions = await this.listDiscussionsByConversation(conversationId);
-    return {
-      conversation,
-      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
-    };
+    const exchanges = await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id)));
+    return { conversation: withContextUsage(conversation, exchanges), exchanges };
   }
 
   async listConversationsForUser(userId, { mode = null, limit = 20, cursor = null } = {}) {
@@ -121,10 +120,8 @@ export class MemoryStore {
     const conversation = await this.getConversation(conversationId);
     if (!conversation) return null;
     const discussions = await this.listDiscussionsByConversation(conversationId);
-    return {
-      conversation,
-      exchanges: await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id))),
-    };
+    const exchanges = await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id)));
+    return { conversation: withContextUsage(conversation, exchanges), exchanges };
   }
 
   async updateDiscussion(id, patch) {

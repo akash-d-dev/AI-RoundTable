@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   THEME_STORAGE_KEY,
   applyTheme,
-  preferredTheme,
   readStoredTheme,
   resolveTheme,
   storeTheme,
@@ -28,15 +27,14 @@ describe("theme preferences", () => {
     expect(readStoredTheme(storage)).toBeNull();
   });
 
-  it("uses the system preference when no explicit choice exists", () => {
-    expect(preferredTheme(() => ({ matches: true }))).toBe("dark");
-    expect(preferredTheme(() => ({ matches: false }))).toBe("light");
-    expect(resolveTheme({ storage: createStorage(), matchMedia: () => ({ matches: true }) })).toBe("dark");
+  it("defaults to light when no explicit choice exists", () => {
+    expect(resolveTheme({ storage: createStorage() })).toBe("light");
   });
 
-  it("gives a stored choice precedence over the system preference", () => {
+  it("uses a stored choice when one exists", () => {
     const storage = createStorage({ [THEME_STORAGE_KEY]: "light" });
-    expect(resolveTheme({ storage, matchMedia: () => ({ matches: true }) })).toBe("light");
+    expect(resolveTheme({ storage })).toBe("light");
+    expect(resolveTheme({ storage: createStorage({ [THEME_STORAGE_KEY]: "dark" }) })).toBe("dark");
   });
 
   it("applies and persists an explicit theme", () => {

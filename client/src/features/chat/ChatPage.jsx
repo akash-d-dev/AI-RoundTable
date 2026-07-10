@@ -3,6 +3,7 @@ import { estimateMeshCalls } from "../../../../shared/contracts.js";
 import {
   ApiError,
   cancelDiscussion,
+  compactConversation as requestContextCompaction,
   createExchange,
   deleteConversation,
   getAccess,
@@ -17,7 +18,7 @@ import {
   saveUserContext,
   startConversation,
 } from "../../lib/api.js";
-import { isAuthMessage, isAuthSuccessMessage, popupFeatures, waitForAuthenticatedUser } from "./auth-popup.js";
+import { isAuthMessage, popupFeatures, subscribeToAuthChannel, subscribeToAuthStorage, waitForAuthenticatedUser } from "./auth-popup.js";
 import { CHAT_MODES, chatReducer, createChatState } from "./chat-state.js";
 import { buildChatPath, parseChatRoute } from "./chat-route.js";
 import { areAllRoundsCollapsed, collectRoundKeys, normalizeCollapseState, toggleAllRoundsState, toggleRoundState } from "./collapse-state.js";
@@ -55,6 +56,7 @@ export function ChatPage() {
   const [access, setAccess] = useState(createLoadingAccess);
   const [contextSaveState, setContextSaveState] = useState(createContextSaveState);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [isCompactingContext, setIsCompactingContext] = useState(false);
   const loginCleanupRef = useRef(null);
   const pendingLoginIntentRef = useRef(null);
   const contextSaveTimersRef = useRef(createContextSaveState());
@@ -85,7 +87,7 @@ export function ChatPage() {
   const activeDiscussion = [...(conversation?.exchanges ?? [])]
     .reverse()
     .find((exchange) => ["queued", "running"].includes(exchange.discussion.status))?.discussion;
-  const isLocked = isSubmitting || isLoading || Boolean(activeDiscussion);
+  const isLocked = isSubmitting || isLoading || isCompactingContext || Boolean(activeDiscussion);
   const canCancel = Boolean(activeDiscussion);
   const requiredHits = estimateMeshCalls(selectedModels.length, rounds);
   const isGuest = access.status !== "loading" && !access.authenticated;
@@ -350,10 +352,16 @@ export function ChatPage() {
     pendingLoginIntentRef.current = intent;
     let popup = null;
     let closeWatcher = null;
+    let closeAuthChannel = null;
+    let closeAuthStorage = null;
     let isSettled = false;
     let isRecovering = false;
     const cleanup = () => {
       window.removeEventListener("message", handleMessage);
+      closeAuthChannel?.();
+      closeAuthChannel = null;
+      closeAuthStorage?.();
+      closeAuthStorage = null;
       if (closeWatcher) window.clearInterval(closeWatcher);
       if (loginCleanupRef.current === cleanup) loginCleanupRef.current = null;
     };
@@ -372,19 +380,28 @@ export function ChatPage() {
         setIsAuthenticating(false);
       }
     };
-    const handleMessage = (event) => {
-      if (!isAuthMessage(event, popup)) return;
-      if (isAuthSuccessMessage(event, popup)) {
-        finish(event.data?.user ?? null);
+    const handleAuthResult = (data) => {
+      if (data?.ok === true) {
+        finish(data.user ?? null);
         return;
       }
       pendingLoginIntentRef.current = null;
       cleanup();
       setIsAuthenticating(false);
-      setAuth((current) => ({ ...current, error: event.data?.message ?? "Google sign-in could not be completed." }));
+      setAuth((current) => ({ ...current, error: data?.message ?? "Google sign-in could not be completed." }));
+    };
+    const handleMessage = (event) => {
+      if (!isAuthMessage(event, popup)) return;
+      handleAuthResult(event.data);
+    };
+    const handleChannelMessage = (event) => {
+      if (event.data?.type !== "ai-council:auth") return;
+      handleAuthResult(event.data);
     };
 
     window.addEventListener("message", handleMessage);
+    closeAuthChannel = subscribeToAuthChannel(handleChannelMessage);
+    closeAuthStorage = subscribeToAuthStorage(handleChannelMessage);
     popup = window.open("/api/auth/google", "ai-council-google-login", popupFeatures());
     if (!popup) {
       pendingLoginIntentRef.current = null;
@@ -669,6 +686,35 @@ export function ChatPage() {
     }
   }
 
+  async function compactSelectedConversation() {
+    if (!conversationId) return;
+    if (!auth.user) {
+      startLogin();
+      return;
+    }
+    const targetMode = mode;
+    const targetConversationId = conversationId;
+    setIsCompactingContext(true);
+    patchWorkspace(targetMode, { error: "", errorCode: "" });
+    try {
+      const snapshot = await requestContextCompaction(targetConversationId);
+      dispatch({
+        type: "workspace/snapshot",
+        mode: targetMode,
+        snapshot,
+        expectedId: targetConversationId,
+      });
+    } catch (err) {
+      if (err.status === 401) {
+        await enterGuestMode("Your session expired. Log in to continue.");
+        return;
+      }
+      patchWorkspace(targetMode, { error: err.message, errorCode: err.code ?? "" });
+    } finally {
+      setIsCompactingContext(false);
+    }
+  }
+
   const quotaMessage = quotaBlocked && input.trim()
     ? `This run needs ${requiredHits} Mesh hits, but only ${access.quota.remaining} remain.`
     : "";
@@ -756,6 +802,11 @@ export function ChatPage() {
             internetUnavailableReason=""
             onRequestInternetLogin={() => startLogin({ type: "internet", mode })}
             onToggleInternet={toggleInternet}
+            contextUsage={conversation?.conversation?.contextUsage}
+            isAuthenticated={Boolean(auth.user)}
+            isCompactingContext={isCompactingContext}
+            onCompactContext={compactSelectedConversation}
+            onRequestContextLogin={() => startLogin()}
           />
         </div>
       </div>

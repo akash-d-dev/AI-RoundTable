@@ -55,6 +55,23 @@ describe("Mesh Compare diagnostic transport", () => {
       onDelta: (delta) => deltas.push(delta),
     })).resolves.toBe("Hello world");
     expect(deltas).toEqual(["Hello ", "world"]);
+    expect(client.chat.completions.create).toHaveBeenCalledWith(
+      expect.objectContaining({ max_tokens: 3_200, stream: true }),
+      expect.any(Object),
+    );
+  });
+
+  it("rejects a streamed response that ends because of the output limit", async () => {
+    const client = createClient();
+    client.chat.completions.create.mockImplementation(() => streamOf(
+      { choices: [{ delta: { content: "Incomplete" } }] },
+      { choices: [{ delta: {}, finish_reason: "length" }] },
+    ));
+    const gateway = new MeshGateway({ fake: false, compareOnly: false, client });
+
+    await expect(gateway.streamText({ model: "model-a", messages: [] })).rejects.toThrow(
+      "Model response exceeded the output limit before completing.",
+    );
   });
 
   it("normalizes interleaved Compare deltas by model", async () => {
@@ -78,6 +95,22 @@ describe("Mesh Compare diagnostic transport", () => {
       ["model-b", "B1"],
     ]);
     expect(deltas).toEqual([["model-a", "A1"], ["model-b", "B1"], ["model-a", "A2"]]);
+  });
+
+  it("marks a Compare model as failed when its stream hits the output limit", async () => {
+    const client = createClient();
+    client.compare.create.mockImplementation(() => streamOf(
+      { event: "delta", model_id: "model-a", data: "Incomplete" },
+      { event: "done", model_id: "model-a", finish_reason: "length" },
+    ));
+    const gateway = new MeshGateway({ fake: false, client });
+
+    const [row] = await gateway.compareInitialStream({ models: ["model-a"], messages: [] });
+
+    expect(row).toMatchObject({
+      content: "Incomplete",
+      error: "Model response exceeded the output limit before completing.",
+    });
   });
 });
 

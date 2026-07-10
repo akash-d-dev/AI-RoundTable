@@ -93,6 +93,8 @@ describe("auth routes", () => {
       expect(callback.statusCode).toBe(200);
       expect(callback.body).toContain('"ok":true');
       expect(callback.body).toContain('"displayName":"Person"');
+      expect(callback.body).toContain('BroadcastChannel("ai-council:auth:v1")');
+      expect(callback.headers["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
       const sessionCookie = cookieValue(callback.headers["set-cookie"], "ai_council_session");
       expect(sessionCookie).toBeTruthy();
 

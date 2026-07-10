@@ -320,6 +320,19 @@ export async function discussionRoutes(app, {
     return result;
   });
 
+  app.post("/conversations/:id/compact", async (request, reply) => {
+    if (!request.auth) return loginRequired(reply);
+    const owned = await ownedConversation(request, reply);
+    if (!owned) return { error: "Conversation not found" };
+    try {
+      return await owned.orchestrator.compactConversation(request.params.id, request.raw.signal);
+    } catch (error) {
+      if (!error.statusCode) throw error;
+      reply.code(error.statusCode);
+      return { error: error.message, code: error.code };
+    }
+  });
+
   app.delete("/conversations/:id", async (request, reply) => {
     if (!request.auth) return loginRequired(reply);
     if (!persistentStore) {

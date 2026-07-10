@@ -148,11 +148,11 @@ export function TopSettingsBar({
               </button>
             ))}
           </div>
-          {authStatus === "loading" ? (
+          {authStatus === "loading" || isAuthenticating ? (
             <div
               className="flex h-[42px] min-w-[7.5rem] items-center justify-center rounded-2xl border border-line bg-elevated px-3 shadow-surface"
               aria-busy="true"
-              aria-label="Loading account"
+              aria-label={isAuthenticating ? "Signing in" : "Loading account"}
             >
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-primary" />
             </div>
@@ -166,7 +166,7 @@ export function TopSettingsBar({
               {isAuthenticating ? "Opening…" : "Log in"}
             </button>
           ) : null}
-          {authStatus !== "loading" ? (
+          {authStatus !== "loading" && !isAuthenticating ? (
             <AccountMenu theme={theme} user={user} onToggleTheme={onToggleTheme} onLogout={onLogout} />
           ) : null}
         </div>

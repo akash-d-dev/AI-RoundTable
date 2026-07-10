@@ -14,21 +14,16 @@ export function SummaryBlock({ brief, mode }) {
   const payload = brief.payload;
 
   if (mode === "regular") {
-    const label = brief.status === "streaming" ? "Writing summary" : brief.status === "stopped" ? "Summary stopped" : "Final summary";
     return (
       <section className="rounded-2xl border border-line bg-surface px-5 py-4 text-[15.5px] shadow-surface">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">{label}</p>
-        <MarkdownContent text={payload.outcome} className="mt-2 leading-6 text-secondary" />
+        <MarkdownContent text={payload.outcome} className="leading-6 text-secondary" />
       </section>
     );
   }
 
   return (
     <section className="rounded-2xl border border-line bg-surface px-5 py-4 text-[15.5px] shadow-surface">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-mesh">Auditable summary</p>
-        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">source checked</span>
-      </div>
+      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">source checked</span>
       <div className="mt-2 rounded-xl bg-subtle px-3 py-2 leading-6 text-secondary">
         <MarkdownContent text={payload.outcome} />
       </div>

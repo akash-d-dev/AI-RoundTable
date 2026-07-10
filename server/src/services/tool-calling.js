@@ -1,5 +1,6 @@
 import { safeJsonParse } from "./json.js";
 import { INTERNET_SEARCH_TOOL } from "./internet-search.js";
+import { assertPromptFits } from "./context-window.js";
 
 const MAX_SEARCHES_PER_MODEL = 2;
 
@@ -20,6 +21,7 @@ export class ToolCallingService {
     let toolsAllowed = true;
 
     while (true) {
+      assertPromptFits(nextMessages, mode);
       const response = await this.meshGateway.completeWithTools({
         model,
         messages: nextMessages,
@@ -68,6 +70,7 @@ export class ToolCallingService {
     let streamedContent = "";
 
     while (true) {
+      assertPromptFits(nextMessages, mode);
       const response = await this.meshGateway.streamWithTools({
         model,
         messages: nextMessages,
@@ -110,9 +113,11 @@ export class ToolCallingService {
   async completeWithCompareSearch({ model, messages, mode, responseFormat, signal, onToolEvent }) {
     const query = extractQuestion(messages);
     const searchResult = await this.searchForCompare({ query, signal, onToolEvent });
+    const nextMessages = [...messages, compareSearchContext(searchResult)];
+    assertPromptFits(nextMessages, mode);
     const response = await this.meshGateway.completeWithTools({
       model,
-      messages: [...messages, compareSearchContext(searchResult)],
+      messages: nextMessages,
       mode,
       responseFormat,
       tools: [],
@@ -125,9 +130,11 @@ export class ToolCallingService {
   async streamWithCompareSearch({ model, messages, mode, responseFormat, signal, onToolEvent, onDelta }) {
     const query = extractQuestion(messages);
     const searchResult = await this.searchForCompare({ query, signal, onToolEvent });
+    const nextMessages = [...messages, compareSearchContext(searchResult)];
+    assertPromptFits(nextMessages, mode);
     const response = await this.meshGateway.streamWithTools({
       model,
-      messages: [...messages, compareSearchContext(searchResult)],
+      messages: nextMessages,
       mode,
       responseFormat,
       tools: [],

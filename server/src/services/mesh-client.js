@@ -47,6 +47,7 @@ export class MeshGateway {
     const startedAt = Date.now();
     const contents = new Map(models.map((model) => [model, ""]));
     const errors = new Map();
+    const finishReasons = new Map();
     const streamOrResponse = this.client.compare.create(
       {
         models,
@@ -71,6 +72,7 @@ export class MeshGateway {
       const normalized = normalizeCompareStreamEvent(event);
       if (!normalized.model || !contents.has(normalized.model)) continue;
       if (normalized.error) errors.set(normalized.model, normalized.error);
+      if (normalized.finishReason) finishReasons.set(normalized.model, normalized.finishReason);
       if (!normalized.delta) continue;
       contents.set(normalized.model, `${contents.get(normalized.model)}${normalized.delta}`);
       await onDelta?.(normalized.model, normalized.delta);
@@ -79,7 +81,10 @@ export class MeshGateway {
     return models.map((model) => ({
       model,
       content: contents.get(model) ?? "",
-      error: errors.get(model) ?? (contents.get(model) ? null : `Mesh Compare returned no content for ${model}.`),
+      error:
+        errors.get(model) ??
+        truncationError(finishReasons.get(model)) ??
+        (contents.get(model) ? null : `Mesh Compare returned no content for ${model}.`),
       latencyMs: Date.now() - startedAt,
     }));
   }
@@ -103,7 +108,9 @@ export class MeshGateway {
       { signal },
     );
 
-    return response.choices?.[0]?.message?.content ?? "";
+    const choice = response.choices?.[0];
+    throwIfTruncated(choice?.finish_reason);
+    return choice?.message?.content ?? "";
   }
 
   async completeText({ model, messages, mode = "regular", signal }) {
@@ -124,7 +131,9 @@ export class MeshGateway {
       { signal },
     );
 
-    return response.choices?.[0]?.message?.content ?? "";
+    const choice = response.choices?.[0];
+    throwIfTruncated(choice?.finish_reason);
+    return choice?.message?.content ?? "";
   }
 
   async streamText({ model, messages, responseFormat, mode = "regular", signal, onDelta }) {
@@ -147,6 +156,7 @@ export class MeshGateway {
     }
 
     let content = "";
+    let finishReason = null;
     const stream = this.client.chat.completions.create(
       {
         model,
@@ -159,11 +169,14 @@ export class MeshGateway {
       { signal },
     );
     for await (const chunk of stream) {
-      const delta = chunk.choices?.[0]?.delta?.content ?? "";
+      const choice = chunk.choices?.[0];
+      finishReason = choice?.finish_reason ?? finishReason;
+      const delta = choice?.delta?.content ?? "";
       if (!delta) continue;
       content += delta;
       await onDelta?.(delta);
     }
+    throwIfTruncated(finishReason);
     return content;
   }
 
@@ -198,6 +211,7 @@ export class MeshGateway {
       { signal },
     );
     const message = response.choices?.[0]?.message;
+    throwIfTruncated(response.choices?.[0]?.finish_reason);
     return {
       content: message?.content ?? "",
       toolCalls: message?.tool_calls ?? [],
@@ -217,6 +231,7 @@ export class MeshGateway {
 
     let content = "";
     const toolCallParts = new Map();
+    let finishReason = null;
     const stream = this.client.chat.completions.create(
       {
         model,
@@ -231,13 +246,16 @@ export class MeshGateway {
       { signal },
     );
     for await (const chunk of stream) {
-      const delta = chunk.choices?.[0]?.delta ?? {};
+      const choice = chunk.choices?.[0];
+      finishReason = choice?.finish_reason ?? finishReason;
+      const delta = choice?.delta ?? {};
       if (delta.content) {
         content += delta.content;
         await onDelta?.(delta.content);
       }
       accumulateToolCalls(toolCallParts, delta.tool_calls ?? []);
     }
+    throwIfTruncated(finishReason);
     return { content, toolCalls: [...toolCallParts.values()] };
   }
 
@@ -268,7 +286,10 @@ function normalizeCompareResult(result, models) {
     return {
       model,
       content: typeof content === "string" ? content : JSON.stringify(content),
-      error: row.error ?? null,
+      error:
+        row.error ??
+        truncationError(row.finish_reason ?? row.finishReason ?? row.choices?.[0]?.finish_reason) ??
+        null,
       usage: row.usage ?? null,
       latencyMs: row.latency_ms ?? row.latencyMs ?? null,
     };
@@ -283,11 +304,31 @@ function normalizeCompareStreamEvent(event) {
     ? data
     : event?.delta ?? event?.content ?? nested.delta ?? nested.content ?? nested.text;
   const rawError = event?.error ?? nested.error;
+  const finishReason =
+    event?.finish_reason ??
+    event?.finishReason ??
+    nested.finish_reason ??
+    nested.finishReason ??
+    event?.choices?.[0]?.finish_reason ??
+    nested.choices?.[0]?.finish_reason;
   return {
     model: typeof model === "string" ? model : "",
     delta: typeof rawDelta === "string" ? rawDelta : "",
     error: typeof rawError === "string" ? rawError : rawError?.message ?? null,
+    finishReason: typeof finishReason === "string" ? finishReason : null,
   };
+}
+
+function throwIfTruncated(finishReason) {
+  const error = truncationError(finishReason);
+  if (error) throw new Error(error);
+}
+
+function truncationError(finishReason) {
+  const normalized = typeof finishReason === "string" ? finishReason.toLowerCase() : "";
+  return ["length", "max_tokens", "max_output_tokens"].includes(normalized)
+    ? "Model response exceeded the output limit before completing."
+    : null;
 }
 
 function accumulateToolCalls(parts, deltas) {

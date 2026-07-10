@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { AUTH_SUCCESS_MESSAGE, isAuthMessage, isAuthSuccessMessage, waitForAuthenticatedUser } from "./auth-popup.js";
+import {
+  AUTH_CHANNEL_NAME,
+  AUTH_STORAGE_KEY,
+  AUTH_SUCCESS_MESSAGE,
+  isAuthMessage,
+  isAuthSuccessMessage,
+  subscribeToAuthChannel,
+  subscribeToAuthStorage,
+  waitForAuthenticatedUser,
+} from "./auth-popup.js";
 
 describe("Google popup messaging", () => {
   it("accepts only the success message from the login popup", () => {
@@ -28,5 +37,56 @@ describe("Google popup messaging", () => {
     );
     expect(user).toEqual({ id: "user-1" });
     expect(attempts).toBe(3);
+  });
+
+  it("subscribes to and cleans up the same-origin auth channel", () => {
+    let instance;
+    class FakeBroadcastChannel {
+      constructor(name) {
+        this.name = name;
+        this.listeners = new Set();
+        instance = this;
+      }
+
+      addEventListener(_type, listener) {
+        this.listeners.add(listener);
+      }
+
+      removeEventListener(_type, listener) {
+        this.listeners.delete(listener);
+      }
+
+      close() {
+        this.closed = true;
+      }
+    }
+    const messages = [];
+    const close = subscribeToAuthChannel((event) => messages.push(event.data), FakeBroadcastChannel);
+
+    expect(instance.name).toBe(AUTH_CHANNEL_NAME);
+    instance.listeners.forEach((listener) => listener({ data: { ok: true } }));
+    expect(messages).toEqual([{ ok: true }]);
+
+    close();
+    expect(instance.listeners.size).toBe(0);
+    expect(instance.closed).toBe(true);
+  });
+
+  it("accepts only valid auth storage signals and removes its listener", () => {
+    const listeners = new Set();
+    const target = {
+      addEventListener: (_type, listener) => listeners.add(listener),
+      removeEventListener: (_type, listener) => listeners.delete(listener),
+    };
+    const messages = [];
+    const close = subscribeToAuthStorage((event) => messages.push(event.data), target);
+
+    listeners.forEach((listener) => listener({ key: "other", newValue: "{}" }));
+    listeners.forEach((listener) => listener({ key: AUTH_STORAGE_KEY, newValue: "not-json" }));
+    listeners.forEach((listener) => listener({ key: AUTH_STORAGE_KEY, newValue: JSON.stringify({ type: AUTH_SUCCESS_MESSAGE, ok: true }) }));
+    expect(messages).toEqual([{ type: AUTH_SUCCESS_MESSAGE, ok: true }]);
+
+    close();
+    expect(listeners.size).toBe(0);
   });
 });

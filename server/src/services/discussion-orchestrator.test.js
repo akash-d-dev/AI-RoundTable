@@ -118,6 +118,151 @@ describe("DiscussionOrchestrator refrain flow", () => {
   });
 });
 
+describe("DiscussionOrchestrator round barriers", () => {
+  it("does not start round one until the complete round-zero stream closes", async () => {
+    let releaseRoundZero;
+    let markRoundZeroDeltasSeen;
+    const roundZeroDeltasSeen = new Promise((resolve) => {
+      markRoundZeroDeltasSeen = resolve;
+    });
+    const roundZeroBlocked = new Promise((resolve) => {
+      releaseRoundZero = resolve;
+    });
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitialStream: vi.fn(async ({ models, onDelta }) => {
+        for (const model of models) await onDelta(model, `Opening from ${model}`);
+        markRoundZeroDeltasSeen();
+        await roundZeroBlocked;
+        return models.map((model) => ({ model, content: `Opening from ${model}` }));
+      }),
+      streamText: vi.fn(async ({ model, messages, onDelta }) => {
+        if (messages[0].content.includes("Write a short plain-language wrap-up")) return "Summary.";
+        const content = `Round one from ${model}`;
+        await onDelta(content);
+        return content;
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Wait for round zero.",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 1,
+    });
+    await roundZeroDeltasSeen;
+
+    expect(orchestrator.liveSnapshot(discussion.id).turns).toHaveLength(MODELS.length);
+    expect(gateway.streamText).not.toHaveBeenCalled();
+
+    releaseRoundZero();
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.turns.filter((turn) => turn.round === 0)).toHaveLength(MODELS.length);
+    expect(snapshot.turns.filter((turn) => turn.round === 1)).toHaveLength(MODELS.length);
+    expect(snapshot.discussion.status).toBe("completed");
+  });
+
+  it("does not start the next round until every model in the current round settles", async () => {
+    let releaseSlowModel;
+    let markSlowModelStarted;
+    const slowModelStarted = new Promise((resolve) => {
+      markSlowModelStarted = resolve;
+    });
+    const slowModelBlocked = new Promise((resolve) => {
+      releaseSlowModel = resolve;
+    });
+    const calls = [];
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitialStream: vi.fn(async ({ models, onDelta }) => {
+        for (const model of models) await onDelta(model, `Opening from ${model}`);
+        return models.map((model) => ({ model, content: `Opening from ${model}` }));
+      }),
+      streamText: vi.fn(async ({ model, messages, onDelta }) => {
+        if (messages[0].content.includes("Write a short plain-language wrap-up")) return "Summary.";
+        const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
+        calls.push({ model, round });
+        if (round === 1 && model === MODELS[1]) {
+          markSlowModelStarted();
+          await slowModelBlocked;
+        }
+        const content = `Round ${round} from ${model}`;
+        await onDelta(content);
+        return content;
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Wait for the whole round.",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 2,
+    });
+    await slowModelStarted;
+
+    expect(calls).toEqual(expect.arrayContaining(MODELS.map((model) => ({ model, round: 1 }))));
+    expect(calls.some((call) => call.round === 2)).toBe(false);
+
+    releaseSlowModel();
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.turns.filter((turn) => turn.round === 1)).toHaveLength(MODELS.length);
+    expect(snapshot.turns.filter((turn) => turn.round === 2)).toHaveLength(MODELS.length);
+    expect(snapshot.discussion.status).toBe("completed");
+  });
+});
+
+describe("DiscussionOrchestrator context compaction", () => {
+  it("compacts after an exchange crosses 80k and emits lifecycle events before completion", async () => {
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitialStream: vi.fn(async ({ models, onDelta }) => {
+        for (const model of models) await onDelta(model, `Opening from ${model}`);
+        return models.map((model) => ({ model, content: `Opening from ${model}` }));
+      }),
+      streamText: vi.fn(async ({ model, messages, onDelta }) => {
+        const content = messages[0].content.includes("Write a short plain-language wrap-up")
+          ? "Discussion summary."
+          : `Debate from ${model}`;
+        await onDelta?.(content);
+        return content;
+      }),
+      completeText: vi.fn(async () => "Goals:\nPreserve the earlier large exchange."),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+    const conversation = await orchestrator.createConversation({ mode: "regular", context: "", userId: "user-1" });
+    await seedLargeCompletedExchange(store, conversation.id);
+
+    const discussion = await orchestrator.createExchange({
+      conversationId: conversation.id,
+      question: "Continue with compacted context.",
+      context: "",
+      models: MODELS,
+      rounds: 1,
+      tools: { internet: false },
+    });
+    await waitForTerminalSnapshot(store, discussion.id);
+
+    const savedConversation = await store.getConversation(conversation.id);
+    const events = await store.listEvents(discussion.id);
+    expect(savedConversation).toMatchObject({ compactedThroughExchange: 1, compactionCount: 1, contextStatus: "ready" });
+    expect(savedConversation.contextTokens).toBeLessThan(50_000);
+    expect(events.map((event) => event.type)).toEqual(expect.arrayContaining([
+      "context_compaction_started",
+      "context_compaction_completed",
+      "context_usage_updated",
+      "discussion_completed",
+    ]));
+    expect(events.findIndex((event) => event.type === "context_compaction_completed"))
+      .toBeLessThan(events.findIndex((event) => event.type === "discussion_completed"));
+  });
+});
+
 describe("DiscussionOrchestrator cancellation", () => {
   it("retains the stopped exchange and ignores a late provider response", async () => {
     let resolveInitial;
@@ -272,6 +417,44 @@ async function waitForTerminalSnapshot(store, discussionId) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error("Discussion did not reach a terminal state.");
+}
+
+async function seedLargeCompletedExchange(store, conversationId) {
+  const createdAt = "2026-07-11T00:00:01.000Z";
+  await store.createDiscussion({
+    id: "large-history-discussion",
+    conversationId,
+    exchangeIndex: 1,
+    userId: "user-1",
+    question: "Large prior question",
+    context: "",
+    mode: "regular",
+    models: MODELS,
+    tools: { internet: false },
+    rounds: 1,
+    status: "completed",
+    completionReason: "round_limit_reached",
+    endedAtRound: 1,
+    error: null,
+    createdAt,
+    updatedAt: createdAt,
+    expiresAt: null,
+  });
+  const content = "x".repeat(240_000);
+  await store.addTurn({
+    id: "large-history-turn",
+    discussionId: "large-history-discussion",
+    model: MODELS[0],
+    alias: "Atlas",
+    round: 0,
+    phase: "independent",
+    status: "completed",
+    content,
+    payload: { text: content },
+    latencyMs: 1,
+    error: null,
+    createdAt,
+  });
 }
 
 async function waitForStatus(store, discussionId, status) {

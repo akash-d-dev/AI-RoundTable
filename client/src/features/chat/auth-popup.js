@@ -1,4 +1,6 @@
 export const AUTH_SUCCESS_MESSAGE = "ai-council:auth";
+export const AUTH_CHANNEL_NAME = "ai-council:auth:v1";
+export const AUTH_STORAGE_KEY = "ai-council:auth:event:v1";
 
 export function popupFeatures({ width = 520, height = 680 } = {}) {
   const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
@@ -12,6 +14,28 @@ export function isAuthSuccessMessage(event, popup) {
 
 export function isAuthMessage(event, popup) {
   return event.source === popup && event.data?.type === AUTH_SUCCESS_MESSAGE;
+}
+
+export function subscribeToAuthChannel(onMessage, BroadcastChannelClass = globalThis.BroadcastChannel) {
+  if (typeof BroadcastChannelClass !== "function") return () => {};
+  const channel = new BroadcastChannelClass(AUTH_CHANNEL_NAME);
+  channel.addEventListener("message", onMessage);
+  return () => {
+    channel.removeEventListener("message", onMessage);
+    channel.close();
+  };
+}
+
+export function subscribeToAuthStorage(onMessage, windowTarget = globalThis.window) {
+  if (!windowTarget?.addEventListener) return () => {};
+  const handleStorage = (event) => {
+    if (event.key !== AUTH_STORAGE_KEY || !event.newValue) return;
+    try {
+      onMessage({ data: JSON.parse(event.newValue) });
+    } catch {}
+  };
+  windowTarget.addEventListener("storage", handleStorage);
+  return () => windowTarget.removeEventListener("storage", handleStorage);
 }
 
 export async function waitForAuthenticatedUser(getCurrentUser, { attempts = 6, delayMs = 250, wait = defaultWait } = {}) {

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ToolPickerMenu } from "./ToolPickerModal.jsx";
+import { ContextWindowTracker } from "./ContextWindowTracker.jsx";
 
 const MIN_COMPOSER_HEIGHT = 56;
 const MAX_COMPOSER_HEIGHT = 224;
@@ -21,6 +22,11 @@ export function Composer({
   internetUnavailableReason,
   onRequestInternetLogin,
   onToggleInternet,
+  contextUsage,
+  isAuthenticated,
+  isCompactingContext,
+  onCompactContext,
+  onRequestContextLogin,
 }) {
   const textareaRef = useRef(null);
   const wasLockedRef = useRef(isLocked);
@@ -52,10 +58,10 @@ export function Composer({
   }
 
   return (
-    <section className="sticky bottom-0 mt-auto shrink-0 px-4 py-4">
+    <section className="sticky bottom-0 z-30 mt-auto shrink-0 px-4 py-4">
       <form className="relative mx-auto max-w-7xl" onSubmit={onSubmit}>
-        <div className="relative overflow-hidden rounded-2xl border border-line bg-elevated shadow-surface transition focus-within:border-line-strong">
-          <div className={canCancel ? "pl-24 pr-28" : "pl-24 pr-16"}>
+        <div className="relative rounded-2xl border border-line bg-elevated shadow-surface transition focus-within:border-line-strong">
+          <div className={canCancel ? "pl-24 pr-40" : "pl-24 pr-28"}>
             <textarea
               ref={textareaRef}
               rows={1}
@@ -109,6 +115,14 @@ export function Composer({
             </svg>
           </button>
           <div className={`absolute right-3 flex items-center gap-2 ${controlPosition}`}>
+            <ContextWindowTracker
+              usage={contextUsage}
+              isLocked={isLocked}
+              isAuthenticated={isAuthenticated}
+              isCompacting={isCompactingContext}
+              onCompact={onCompactContext}
+              onLogin={onRequestContextLogin}
+            />
             {canCancel ? (
               <button
                 type="button"

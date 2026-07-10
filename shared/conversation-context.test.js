@@ -23,11 +23,11 @@ describe("appendDiscussionToContext", () => {
 
     expect(context).toContain("Existing context.");
     expect(context).toContain("User: Which language should I learn?");
-    expect(context).toContain("openai/gpt-4o-mini: Try JavaScript first.");
-    expect(context).toContain("google/gemini-2.5-flash: Python is a strong choice.");
+    expect(context).toContain("GPT Mini: Try JavaScript first.");
+    expect(context).toContain("Gemini: Python is a strong choice.");
     expect(context).toContain("Claims: Its ecosystem is broad.");
     expect(context).toContain("Risks: It may not suit every role.");
     expect(context).not.toContain("This operation was aborted");
-    expect(context).not.toContain("mistral/mistral-large-3-675b-instruct");
+    expect(context).not.toContain("Mistral Large 3");
   });
 });

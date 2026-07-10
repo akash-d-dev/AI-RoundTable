@@ -299,7 +299,11 @@ describe("discussion routes", () => {
     await waitForDiscussion(app, thirdResponse.json().discussion.id, "completed");
     const conversationSnapshot = await app.inject({ method: "GET", url: `/api/conversations/${conversationId}` });
     expect(conversationSnapshot.json().exchanges).toHaveLength(3);
-    expect(conversationSnapshot.json().conversation.memory).toContain("Exchange 1");
+    expect(conversationSnapshot.json().conversation.memory).toBe("");
+    expect(conversationSnapshot.json().conversation.contextUsage).toMatchObject({
+      limitTokens: 100000,
+      estimated: true,
+    });
     await app.close();
   });
 
@@ -346,6 +350,53 @@ describe("discussion routes", () => {
     await otherApp.close();
     await app.close();
   });
+
+  it("compacts only an owned idle conversation and rejects active discussions", async () => {
+    const store = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const conversation = await orchestrator.createConversation({ mode: "regular", context: "", userId: "test-user" });
+    await seedCompletedExchange(store, conversation.id, 1, "First answer");
+    await seedCompletedExchange(store, conversation.id, 2, "Second answer");
+    await seedCompletedExchange(store, conversation.id, 3, "Third answer");
+    const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
+
+    const compacted = await app.inject({ method: "POST", url: `/api/conversations/${conversation.id}/compact` });
+
+    expect(compacted.statusCode).toBe(200);
+    expect(compacted.json().conversation).toMatchObject({
+      compactedThroughExchange: 1,
+      compactionCount: 1,
+      contextUsage: { limitTokens: 100000, estimated: true },
+    });
+    expect(compacted.json().exchanges).toHaveLength(3);
+
+    await store.createDiscussion({
+      id: "active-discussion",
+      conversationId: conversation.id,
+      exchangeIndex: 4,
+      userId: "test-user",
+      question: "Still running",
+      context: "",
+      mode: "regular",
+      models: ["model-a", "model-b"],
+      tools: { internet: false },
+      rounds: 1,
+      status: "running",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      expiresAt: null,
+    });
+    const active = await app.inject({ method: "POST", url: `/api/conversations/${conversation.id}/compact` });
+    expect(active.statusCode).toBe(409);
+    expect(active.json()).toMatchObject({ code: "DISCUSSION_ACTIVE" });
+
+    const otherApp = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway, userId: "other-user" });
+    const forbidden = await otherApp.inject({ method: "POST", url: `/api/conversations/${conversation.id}/compact` });
+    expect(forbidden.statusCode).toBe(404);
+    await otherApp.close();
+    await app.close();
+  });
 });
 
 async function waitFor(fn, attempts = 40) {
@@ -384,5 +435,43 @@ function buildAuthenticatedTestApp({ store, orchestrator, meshGateway, userId = 
     authService: {
       resolveRequestAuth: async () => ({ id: userId }),
     },
+  });
+}
+
+async function seedCompletedExchange(store, conversationId, exchangeIndex, content) {
+  const discussionId = `compact-discussion-${exchangeIndex}`;
+  const createdAt = new Date(Date.UTC(2026, 6, 11, 0, 0, exchangeIndex)).toISOString();
+  await store.createDiscussion({
+    id: discussionId,
+    conversationId,
+    exchangeIndex,
+    userId: "test-user",
+    question: `Question ${exchangeIndex}`,
+    context: "",
+    mode: "regular",
+    models: ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
+    tools: { internet: false },
+    rounds: 1,
+    status: "completed",
+    completionReason: "round_limit_reached",
+    endedAtRound: 1,
+    error: null,
+    createdAt,
+    updatedAt: createdAt,
+    expiresAt: null,
+  });
+  await store.addTurn({
+    id: `compact-turn-${exchangeIndex}`,
+    discussionId,
+    model: "openai/gpt-4o-mini",
+    alias: "Atlas",
+    round: 0,
+    phase: "independent",
+    status: "completed",
+    content,
+    payload: { text: content },
+    latencyMs: 1,
+    error: null,
+    createdAt,
   });
 }

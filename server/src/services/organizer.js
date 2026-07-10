@@ -2,6 +2,7 @@ import { briefSchema } from "../../../shared/contracts.js";
 import { buildOrganizerMessages, buildRegularOrganizerMessages, organizerResponseFormat } from "../prompts/organizer.js";
 import { config } from "../config.js";
 import { safeJsonParse } from "./json.js";
+import { assertPromptFits } from "./context-window.js";
 
 const BRIEF_SECTIONS = [
   "agreements",
@@ -27,6 +28,7 @@ export class OrganizerService {
         turns,
         internetEnabled,
       });
+      assertPromptFits(messages, discussion.mode);
       const outcome = internetEnabled
         ? await (this.toolCallingService.stream?.bind(this.toolCallingService) ?? this.toolCallingService.complete.bind(this.toolCallingService))({
             model: config.organizerModel,
@@ -52,6 +54,7 @@ export class OrganizerService {
       turns,
       internetEnabled,
     });
+    assertPromptFits(messages, discussion.mode);
 
     const text = internetEnabled
       ? await (this.toolCallingService.stream?.bind(this.toolCallingService) ?? this.toolCallingService.complete.bind(this.toolCallingService))({
