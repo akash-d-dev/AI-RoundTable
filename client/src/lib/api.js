@@ -3,6 +3,18 @@ export async function getModels() {
   return readJson(response);
 }
 
+export async function getCurrentUser() {
+  const response = await fetch("/api/auth/me");
+  return readJson(response);
+}
+
+export async function logout() {
+  const response = await fetch("/api/auth/logout", {
+    method: "POST",
+  });
+  return readJson(response);
+}
+
 export async function createDiscussion(payload) {
   const response = await fetch("/api/discussions", {
     method: "POST",
@@ -32,6 +44,12 @@ export async function createExchange(conversationId, payload) {
 
 export async function getConversation(id) {
   const response = await fetch(`/api/conversations/${id}`);
+  return readJson(response);
+}
+
+export async function getActiveConversation(mode) {
+  const response = await fetch(`/api/conversations/active/${mode}`);
+  if (response.status === 404) return null;
   return readJson(response);
 }
 

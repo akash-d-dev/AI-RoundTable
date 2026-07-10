@@ -1,22 +1,31 @@
 import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
 import { getPrisma } from "./prisma.js";
+
+const DEFAULT_TOOLS = { internet: false };
+
+function toIso(value) {
+  return value ? value.toISOString() : null;
+}
 
 function toDiscussion(row) {
   if (!row) return null;
   return {
     id: row.id,
+    userId: row.userId,
     conversationId: row.conversationId,
     exchangeIndex: row.exchangeIndex,
     question: row.question,
     context: row.context,
     mode: row.mode,
     models: row.models,
+    tools: row.tools ?? DEFAULT_TOOLS,
     rounds: row.rounds,
     status: row.status,
     error: row.error,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
-    expiresAt: row.expiresAt.toISOString(),
+    expiresAt: toIso(row.expiresAt),
   };
 }
 
@@ -29,7 +38,32 @@ function toConversation(row) {
     memory: row.memory,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    userId: row.userId,
+    expiresAt: toIso(row.expiresAt),
+  };
+}
+
+function toUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    displayName: row.displayName,
+    avatarUrl: row.avatarUrl,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toAuthSession(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.userId,
+    tokenDigest: row.tokenDigest,
     expiresAt: row.expiresAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    user: toUser(row.user),
   };
 }
 
@@ -85,18 +119,20 @@ export class PrismaStore {
     const row = await this.prisma.discussion.create({
       data: {
         id: discussion.id,
+        userId: discussion.userId ?? null,
         conversationId: discussion.conversationId ?? null,
         exchangeIndex: discussion.exchangeIndex ?? null,
         question: discussion.question,
         context: discussion.context,
         mode: discussion.mode,
         models: discussion.models,
+        tools: discussion.tools ?? DEFAULT_TOOLS,
         rounds: discussion.rounds,
         status: discussion.status,
         error: discussion.error ?? null,
         createdAt: new Date(discussion.createdAt),
         updatedAt: new Date(discussion.updatedAt),
-        expiresAt: new Date(discussion.expiresAt),
+        expiresAt: discussion.expiresAt ? new Date(discussion.expiresAt) : null,
       },
     });
     return toDiscussion(row);
@@ -106,12 +142,13 @@ export class PrismaStore {
     const row = await this.prisma.conversation.create({
       data: {
         id: conversation.id,
+        userId: conversation.userId ?? null,
         mode: conversation.mode,
         baseContext: conversation.baseContext,
         memory: conversation.memory ?? "",
         createdAt: new Date(conversation.createdAt),
         updatedAt: new Date(conversation.updatedAt),
-        expiresAt: new Date(conversation.expiresAt),
+        expiresAt: conversation.expiresAt ? new Date(conversation.expiresAt) : null,
       },
     });
     return toConversation(row);
@@ -119,6 +156,21 @@ export class PrismaStore {
 
   async getConversation(id) {
     return toConversation(await this.prisma.conversation.findUnique({ where: { id } }));
+  }
+
+  async getConversationForUser(id, userId) {
+    return toConversation(await this.prisma.conversation.findFirst({ where: { id, userId } }));
+  }
+
+  async findLatestConversationForUser(userId, mode) {
+    return toConversation(await this.prisma.conversation.findFirst({
+      where: { userId, mode },
+      orderBy: { updatedAt: "desc" },
+    }));
+  }
+
+  async findActiveConversationByUserAndMode(userId, mode) {
+    return this.findLatestConversationForUser(userId, mode);
   }
 
   async updateConversation(id, patch) {
@@ -129,7 +181,9 @@ export class PrismaStore {
       data: {
         baseContext: patch.baseContext ?? current.baseContext,
         memory: patch.memory ?? current.memory,
-        expiresAt: patch.expiresAt ? new Date(patch.expiresAt) : current.expiresAt,
+        expiresAt: Object.hasOwn(patch, "expiresAt")
+          ? (patch.expiresAt ? new Date(patch.expiresAt) : null)
+          : current.expiresAt,
       },
     });
     return toConversation(row);
@@ -170,6 +224,61 @@ export class PrismaStore {
   async getDiscussion(id) {
     const row = await this.prisma.discussion.findUnique({ where: { id } });
     return toDiscussion(row);
+  }
+
+  async getDiscussionForUser(id, userId) {
+    return toDiscussion(await this.prisma.discussion.findFirst({ where: { id, userId } }));
+  }
+
+  async upsertUser({ id, email, displayName = null, avatarUrl = null }) {
+    const row = await this.prisma.user.upsert({
+      where: { id },
+      create: { id, email, displayName, avatarUrl },
+      update: { email, displayName, avatarUrl },
+    });
+    return toUser(row);
+  }
+
+  async upsertGoogleUser({ googleSubject, email, displayName = null, avatarUrl = null }) {
+    return this.upsertUser({ id: googleSubject, email, displayName, avatarUrl });
+  }
+
+  async getUser(id) {
+    return toUser(await this.prisma.user.findUnique({ where: { id } }));
+  }
+
+  async createAuthSession(session) {
+    const row = await this.prisma.authSession.create({
+      data: {
+        id: session.id ?? randomUUID(),
+        userId: session.userId,
+        tokenDigest: session.tokenDigest,
+        expiresAt: new Date(session.expiresAt),
+        createdAt: session.createdAt ? new Date(session.createdAt) : undefined,
+      },
+      include: { user: true },
+    });
+    return toAuthSession(row);
+  }
+
+  async getAuthSessionByTokenDigest(tokenDigest) {
+    const row = await this.prisma.authSession.findUnique({
+      where: { tokenDigest },
+      include: { user: true },
+    });
+    return toAuthSession(row);
+  }
+
+  async findAuthSessionByTokenDigest(tokenDigest) {
+    return this.getAuthSessionByTokenDigest(tokenDigest);
+  }
+
+  async deleteAuthSessionByTokenDigest(tokenDigest) {
+    await this.prisma.authSession.delete({ where: { tokenDigest } }).catch(() => null);
+  }
+
+  async deleteExpiredAuthSessions(now = new Date()) {
+    await this.prisma.authSession.deleteMany({ where: { expiresAt: { lte: now } } });
   }
 
   async deleteDiscussion(id) {
@@ -275,5 +384,6 @@ export class PrismaStore {
     await this.prisma.discussion.deleteMany({
       where: { conversationId: null, expiresAt: { lte: now } },
     });
+    await this.deleteExpiredAuthSessions(now);
   }
 }

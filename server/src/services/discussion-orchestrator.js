@@ -34,13 +34,25 @@ export class DiscussionOrchestrator {
     this.abortControllers = new Map();
   }
 
-  async create({ question, context, mode = "auditable", models, rounds, tools = { internet: false }, conversationId = null, exchangeIndex = null, expiresAt }) {
+  async create({
+    question,
+    context,
+    mode = "auditable",
+    models,
+    rounds,
+    tools = { internet: false },
+    conversationId = null,
+    exchangeIndex = null,
+    expiresAt,
+    userId = null,
+  }) {
     const now = new Date();
-    const discussionExpiresAt = expiresAt ? new Date(expiresAt) : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
+    const discussionExpiresAt = userId ? null : expiresAt ? new Date(expiresAt) : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
     const discussion = {
       id: randomUUID(),
       conversationId,
       exchangeIndex,
+      userId,
       question,
       context,
       mode,
@@ -51,7 +63,7 @@ export class DiscussionOrchestrator {
       error: null,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
-      expiresAt: discussionExpiresAt.toISOString(),
+      expiresAt: discussionExpiresAt?.toISOString() ?? null,
     };
 
     await this.store.createDiscussion(discussion);
@@ -68,17 +80,18 @@ export class DiscussionOrchestrator {
     return discussion;
   }
 
-  async createConversation({ mode, context }) {
+  async createConversation({ mode, context, userId = null }) {
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
+    const expiresAt = userId ? null : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000);
     return this.store.createConversation({
       id: randomUUID(),
       mode,
+      userId,
       baseContext: context,
       memory: "",
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
-      expiresAt: expiresAt.toISOString(),
+      expiresAt: expiresAt?.toISOString() ?? null,
     });
   }
 
@@ -89,9 +102,9 @@ export class DiscussionOrchestrator {
     const snapshot = await this.store.conversationSnapshot(conversationId);
     const exchangeIndex = snapshot.exchanges.length + 1;
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000).toISOString();
+    const expiresAt = conversation.userId ? null : new Date(now.getTime() + this.retentionHours * 60 * 60 * 1000).toISOString();
     const baseContext = context ?? conversation.baseContext;
-    await this.store.updateConversation(conversationId, { baseContext, expiresAt });
+    await this.store.updateConversation(conversationId, expiresAt ? { baseContext, expiresAt } : { baseContext });
 
     return this.create({
       question,
@@ -107,6 +120,7 @@ export class DiscussionOrchestrator {
       conversationId,
       exchangeIndex,
       expiresAt,
+      userId: conversation.userId ?? null,
     });
   }
 
@@ -376,9 +390,9 @@ export class DiscussionOrchestrator {
     if (!conversation) return;
     const snapshot = await this.store.conversationSnapshot(discussion.conversationId);
     const archivedExchange = snapshot?.exchanges.at(-3);
-    const expiresAt = new Date(Date.now() + this.retentionHours * 60 * 60 * 1000).toISOString();
+    const expiresAt = conversation.userId ? null : new Date(Date.now() + this.retentionHours * 60 * 60 * 1000).toISOString();
     if (!archivedExchange || conversation.memory.includes(`Exchange ${archivedExchange.discussion.exchangeIndex}:`)) {
-      await this.store.updateConversation(discussion.conversationId, { expiresAt });
+      await this.store.updateConversation(discussion.conversationId, expiresAt ? { expiresAt } : {});
       return;
     }
     await this.store.updateConversation(discussion.conversationId, {
@@ -388,7 +402,7 @@ export class DiscussionOrchestrator {
         turns: archivedExchange.turns,
         brief: archivedExchange.brief,
       }),
-      expiresAt,
+      ...(expiresAt ? { expiresAt } : {}),
     });
   }
 

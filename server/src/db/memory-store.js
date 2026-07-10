@@ -44,6 +44,12 @@ export class MemoryStore {
       .sort((a, b) => (a.exchangeIndex ?? 0) - (b.exchangeIndex ?? 0));
   }
 
+  async findActiveConversationByUserAndMode(userId, mode) {
+    return [...this.conversations.values()]
+      .filter((conversation) => conversation.userId === userId && conversation.mode === mode)
+      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] ?? null;
+  }
+
   async conversationSnapshot(conversationId) {
     const conversation = await this.getConversation(conversationId);
     if (!conversation) return null;
@@ -145,12 +151,12 @@ export class MemoryStore {
 
   async deleteExpired(now = new Date()) {
     for (const conversation of this.conversations.values()) {
-      if (new Date(conversation.expiresAt) <= now) {
+      if (conversation.expiresAt && new Date(conversation.expiresAt) <= now) {
         await this.deleteConversation(conversation.id);
       }
     }
     for (const discussion of this.discussions.values()) {
-      if (new Date(discussion.expiresAt) <= now) {
+      if (discussion.expiresAt && new Date(discussion.expiresAt) <= now) {
         await this.deleteDiscussion(discussion.id);
       }
     }

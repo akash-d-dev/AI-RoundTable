@@ -60,13 +60,35 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-## Future PostgreSQL Support
+## Google Login and Saved Chats
 
-The Prisma schema remains in the repository for future authenticated chat history.
-The current runtime does not connect to or write chat data to PostgreSQL.
-Do not expect conversations to survive a refresh or restart before login is implemented.
+The app is fully usable as a guest: guest chats live only in the current page and disappear on refresh. Google login is optional; when it is configured, signed-in users can restore their saved Regular and Auditable conversations.
 
-When authentication is introduced, configure these URLs:
+Create a Google OAuth **Web application** client and add these authorized redirect URIs:
+
+```text
+http://localhost:3000/api/auth/google/callback
+https://<app-host>/api/auth/google/callback
+```
+
+Then configure the server:
+
+```bash
+APP_ORIGIN=http://localhost:5173
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_OAUTH_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
+SESSION_SECRET=<long-random-secret>
+AUTH_SESSION_DAYS=30
+```
+
+Google uses the `openid`, `email`, and `profile` scopes. The server stores only a hashed, opaque session token; Google access and refresh tokens are never saved. With the Google variables unset, the server continues to run in guest-only mode and reports that login is unavailable.
+
+## PostgreSQL Support
+
+Signed-in chat persistence requires PostgreSQL. Guests never write chat records to PostgreSQL.
+
+Configure these URLs for signed-in chat persistence:
 
 ```bash
 DATABASE_URL=postgresql://...pooler...:6543/postgres?pgbouncer=true

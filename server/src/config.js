@@ -14,6 +14,16 @@ export const config = {
   fakeMesh: process.env.MESH_FAKE === "true" || process.env.NODE_ENV === "test",
   retentionHours: Number(process.env.RETENTION_HOURS ?? 24),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 60),
+  appOrigin: process.env.APP_ORIGIN ?? (process.env.NODE_ENV === "production" ? "" : "http://localhost:5173"),
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+  googleOAuthRedirectUri:
+    process.env.GOOGLE_OAUTH_REDIRECT_URI ?? "http://localhost:3000/api/auth/google/callback",
+  googleAuthorizationUrl: process.env.GOOGLE_AUTHORIZATION_URL ?? "https://accounts.google.com/o/oauth2/v2/auth",
+  googleTokenUrl: process.env.GOOGLE_TOKEN_URL ?? "https://oauth2.googleapis.com/token",
+  googleUserInfoUrl: process.env.GOOGLE_USERINFO_URL ?? "https://openidconnect.googleapis.com/v1/userinfo",
+  sessionSecret: process.env.SESSION_SECRET ?? "",
+  authSessionDays: Number(process.env.AUTH_SESSION_DAYS ?? 30),
 };
 
 export function assertRuntimeConfig() {

@@ -5,6 +5,51 @@ import { DiscussionOrchestrator } from "../services/discussion-orchestrator.js";
 import { MeshGateway } from "../services/mesh-client.js";
 
 describe("discussion routes", () => {
+  it("keeps signed-in conversations inside their owner's persistent store", async () => {
+    const guestStore = new MemoryStore();
+    const savedStore = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const app = await buildApp({
+      store: guestStore,
+      orchestrator: new DiscussionOrchestrator({ store: guestStore, meshGateway, retentionHours: 24 }),
+      persistentStore: savedStore,
+      persistentOrchestrator: new DiscussionOrchestrator({ store: savedStore, meshGateway, retentionHours: 24 }),
+      authService: {
+        resolveRequestAuth: async (request) => (request.headers["x-test-user"] ? { id: request.headers["x-test-user"] } : null),
+      },
+    });
+
+    try {
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/conversations",
+        headers: { "x-test-user": "user-one" },
+        payload: { mode: "regular", context: "Saved for one user." },
+      });
+      expect(created.statusCode).toBe(201);
+      const id = created.json().conversation.id;
+      expect(created.json().conversation.userId).toBe("user-one");
+      expect(await guestStore.getConversation(id)).toBeNull();
+
+      const active = await app.inject({
+        method: "GET",
+        url: "/api/conversations/active/regular",
+        headers: { "x-test-user": "user-one" },
+      });
+      expect(active.statusCode).toBe(200);
+      expect(active.json().conversation.id).toBe(id);
+
+      const otherUser = await app.inject({
+        method: "GET",
+        url: `/api/conversations/${id}`,
+        headers: { "x-test-user": "user-two" },
+      });
+      expect(otherUser.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("creates a discussion and completes with a source-checked brief", async () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });

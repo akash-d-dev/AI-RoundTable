@@ -12,6 +12,11 @@ export function TopSettingsBar({
   context,
   onContextChange,
   isLocked,
+  user,
+  authError,
+  isAuthenticating,
+  onLogin,
+  onLogout,
 }) {
   const meshCalls = estimateMeshCalls(selectedModels.length, rounds);
 
@@ -78,7 +83,7 @@ export function TopSettingsBar({
           </details>
         </div>
 
-        <div className="justify-self-end">
+        <div className="flex items-center justify-self-end gap-2">
           <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-[5px] text-[14.5px] shadow-sm">
             {["regular", "auditable"].map((value) => (
               <button
@@ -93,7 +98,31 @@ export function TopSettingsBar({
               </button>
             ))}
           </div>
+          {user ? (
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white py-[5px] pl-2.5 pr-[5px] shadow-sm">
+              <span className="max-w-36 truncate text-[13px] font-semibold text-slate-600" title={user.email}>
+                {user.displayName ?? user.email}
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="focus-ring rounded-xl px-2.5 py-[7px] text-[13px] font-semibold text-slate-600 transition hover:bg-slate-100"
+              >
+                Log out
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onLogin}
+              disabled={isAuthenticating}
+              className="focus-ring rounded-xl border border-slate-200 bg-white px-3.5 py-[9px] text-[14px] font-bold text-ink shadow-sm transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+            >
+              {isAuthenticating ? "Opening…" : "Log in"}
+            </button>
+          )}
         </div>
+        {authError ? <p className="order-4 col-span-2 text-right text-xs font-semibold text-red-700 md:col-start-3 md:col-end-4">{authError}</p> : null}
       </div>
     </section>
   );

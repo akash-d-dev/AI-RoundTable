@@ -7,11 +7,19 @@ import fastify from "fastify";
 import staticPlugin from "@fastify/static";
 import { ZodError } from "zod";
 import { config } from "./config.js";
+import { authRoutes } from "./routes/auth.js";
 import { discussionRoutes } from "./routes/discussions.js";
+import { AuthService } from "./services/auth.js";
 
 const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 
-export async function buildApp({ store, orchestrator }) {
+export async function buildApp({
+  store,
+  orchestrator,
+  persistentStore = null,
+  persistentOrchestrator = null,
+  authService = new AuthService(),
+}) {
   const app = fastify({
     logger: config.env === "test" ? false : { level: "info" },
     bodyLimit: 512 * 1024,
@@ -33,7 +41,7 @@ export async function buildApp({ store, orchestrator }) {
   });
 
   if (config.env !== "production") {
-    await app.register(cors, { origin: true });
+    await app.register(cors, { origin: true, credentials: true });
   }
 
   await app.register(rateLimit, {
@@ -59,9 +67,16 @@ export async function buildApp({ store, orchestrator }) {
     });
   });
 
+  app.decorate("authService", authService);
+  app.decorateRequest("auth", null);
+  app.addHook("onRequest", async (request) => {
+    request.auth = await authService.resolveRequestAuth(request);
+  });
+
   await app.register(
     async (api) => {
-      await discussionRoutes(api, { store, orchestrator });
+      await authRoutes(api, { authService });
+      await discussionRoutes(api, { store, orchestrator, persistentStore, persistentOrchestrator });
     },
     { prefix: "/api" },
   );

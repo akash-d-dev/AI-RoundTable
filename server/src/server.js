@@ -1,14 +1,18 @@
 import { assertRuntimeConfig, config } from "./config.js";
 import { buildApp } from "./app.js";
 import { createStore } from "./db/index.js";
+import { PrismaStore } from "./db/prisma-store.js";
 import { DiscussionOrchestrator } from "./services/discussion-orchestrator.js";
 import { MeshGateway } from "./services/mesh-client.js";
 import { TavilySearchService } from "./services/internet-search.js";
+import { AuthService } from "./services/auth.js";
 
 assertRuntimeConfig();
 
 const store = createStore();
 await store.migrate();
+const persistentStore = config.databaseUrl ? new PrismaStore() : null;
+await persistentStore?.migrate();
 
 const meshGateway = new MeshGateway();
 const internetSearch = new TavilySearchService({
@@ -22,13 +26,25 @@ const orchestrator = new DiscussionOrchestrator({
   internetSearch,
   retentionHours: config.retentionHours,
 });
+const persistentOrchestrator = persistentStore
+  ? new DiscussionOrchestrator({
+      store: persistentStore,
+      meshGateway,
+      internetSearch,
+      retentionHours: config.retentionHours,
+    })
+  : null;
+const authService = new AuthService({ repository: persistentStore });
 
 setInterval(() => {
   store.deleteExpired().catch((error) => {
     console.error("Failed to delete expired discussions", error);
   });
+  persistentStore?.deleteExpired().catch((error) => {
+    console.error("Failed to delete expired saved chats", error);
+  });
 }, 60 * 60 * 1000).unref();
 
-const app = await buildApp({ store, orchestrator });
+const app = await buildApp({ store, orchestrator, persistentStore, persistentOrchestrator, authService });
 
 await app.listen({ host: "0.0.0.0", port: config.port });
