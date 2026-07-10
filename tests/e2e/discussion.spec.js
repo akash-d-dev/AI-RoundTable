@@ -25,6 +25,25 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await expect(page.getByRole("button", { name: "Log in to enable" })).toBeVisible();
 });
 
+test("Compare diagnostic startup is clearly labeled and disables Internet tools", async ({ page }) => {
+  await page.route("**/api/models", (route) => route.fulfill({
+    json: {
+      executionMode: "compare-demo",
+      models: [
+        { id: "openai/gpt-4o-mini", label: "GPT 4o Mini", provider: "OpenAI" },
+        { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", provider: "Google" },
+        { id: "amazon/nova-micro-v1", label: "Nova Micro", provider: "Amazon" },
+      ],
+    },
+  }));
+  await page.goto("/");
+
+  await expect(page.getByText("Compare demo · billable")).toBeVisible();
+  await page.getByRole("button", { name: "Open tools" }).click();
+  await expect(page.getByText("Unavailable while Compare diagnostic mode is active.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Log in to enable" })).toHaveCount(0);
+});
+
 test("guest can create a regular free debate with the atomic first-send flow", async ({ page }) => {
   const startRequests = [];
   page.on("request", (request) => {
@@ -76,7 +95,7 @@ test("round collapsing remains in memory for the Regular workspace", async ({ pa
   await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });
   await page.getByRole("button", { name: "Collapse all rounds" }).click();
   await expect(page.getByText("Show me a collapse test.")).toBeVisible();
-  await expect(page.getByText("Round 0 · Independent")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Expand Round 0 · Independent" })).toBeVisible();
   await page.getByRole("button", { name: "Expand all rounds" }).click();
   await expect(page.getByRole("button", { name: "Collapse Round 0 · Independent" })).toBeVisible();
 });

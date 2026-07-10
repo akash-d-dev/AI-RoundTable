@@ -1,6 +1,14 @@
 import { useEffect, useRef } from "react";
 
-export function ToolPickerModal({ isOpen, internetAllowed, internetEnabled, onClose, onRequestLogin, onToggleInternet }) {
+export function ToolPickerModal({
+  isOpen,
+  internetAllowed,
+  internetEnabled,
+  internetUnavailableReason,
+  onClose,
+  onRequestLogin,
+  onToggleInternet,
+}) {
   const closeButtonRef = useRef(null);
 
   useEffect(() => {
@@ -61,13 +69,17 @@ export function ToolPickerModal({ isOpen, internetAllowed, internetEnabled, onCl
               ) : null}
             </p>
             {!internetAllowed ? (
-              <button
-                type="button"
-                onClick={onRequestLogin}
-                className="focus-ring mt-1 rounded text-xs font-bold text-amber-700 underline decoration-amber-300 underline-offset-2"
-              >
-                Log in to enable
-              </button>
+              internetUnavailableReason ? (
+                <p className="mt-1 text-xs font-semibold text-amber-700">{internetUnavailableReason}</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRequestLogin}
+                  className="focus-ring mt-1 rounded text-xs font-bold text-amber-700 underline decoration-amber-300 underline-offset-2"
+                >
+                  Log in to enable
+                </button>
+              )
             ) : null}
           </div>
           <button

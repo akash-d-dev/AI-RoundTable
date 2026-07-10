@@ -18,6 +18,7 @@ export function Composer({
   onToggleRounds,
   internetAllowed,
   internetEnabled,
+  internetUnavailableReason,
   onRequestInternetLogin,
   onToggleInternet,
 }) {
@@ -136,6 +137,7 @@ export function Composer({
         isOpen={isToolPickerOpen}
         internetAllowed={internetAllowed}
         internetEnabled={internetEnabled}
+        internetUnavailableReason={internetUnavailableReason}
         onClose={closeToolPicker}
         onRequestLogin={onRequestInternetLogin}
         onToggleInternet={onToggleInternet}

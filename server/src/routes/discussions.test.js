@@ -125,6 +125,48 @@ describe("discussion routes", () => {
     await app.close();
   });
 
+  it("completes every regular stage through Mesh Compare diagnostic transport", async () => {
+    const store = new MemoryStore();
+    const client = {
+      compare: {
+        create: vi.fn().mockImplementation(async ({ models }) => ({
+          results: models.map((model) => ({ model, content: `Compare response from ${model}` })),
+        })),
+      },
+      chat: {
+        completions: {
+          create: vi.fn(),
+        },
+      },
+    };
+    const meshGateway = new MeshGateway({ fake: false, compareOnly: true, client });
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const app = await buildApp({
+      store,
+      orchestrator,
+      guestAccessService: createGuestAccessService(store, 100),
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/discussions",
+      payload: {
+        question: "Can Compare drive every stage of this diagnostic debate?",
+        mode: "regular",
+        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        rounds: 1,
+      },
+    });
+    const snapshot = await waitForDiscussion(app, response.json().discussion.id, "completed");
+
+    expect(snapshot.turns).toHaveLength(4);
+    expect(snapshot.turns.every((turn) => turn.content.startsWith("Compare response from"))).toBe(true);
+    expect(snapshot.brief.payload.outcome).toContain("Compare response from");
+    expect(client.compare.create).toHaveBeenCalledTimes(4);
+    expect(client.chat.completions.create).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("uses tool-capable calls instead of Compare when Internet access is enabled", async () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });

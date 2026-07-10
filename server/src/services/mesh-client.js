@@ -6,6 +6,7 @@ import { safeJsonParse } from "./json.js";
 export class MeshGateway {
   constructor(options = {}) {
     this.fake = options.fake ?? config.fakeMesh;
+    this.compareOnly = options.compareOnly ?? config.meshCompareDemo;
     this.client =
       options.client ??
       (!this.fake
@@ -40,6 +41,9 @@ export class MeshGateway {
     if (this.fake) {
       return fakeCompletion(model, messages);
     }
+    if (this.compareOnly) {
+      return this.completeViaCompare({ model, messages, mode, signal });
+    }
 
     const response = await this.client.chat.completions.create(
       {
@@ -58,6 +62,9 @@ export class MeshGateway {
   async completeText({ model, messages, mode = "regular", signal }) {
     if (this.fake) {
       return fakeRegularCompletion(model, messages);
+    }
+    if (this.compareOnly) {
+      return this.completeViaCompare({ model, messages, mode, signal });
     }
 
     const response = await this.client.chat.completions.create(
@@ -80,6 +87,12 @@ export class MeshGateway {
         toolCalls: [],
       };
     }
+    if (this.compareOnly) {
+      return {
+        content: await this.completeViaCompare({ model, messages, mode, signal }),
+        toolCalls: [],
+      };
+    }
 
     const response = await this.client.chat.completions.create(
       {
@@ -98,6 +111,18 @@ export class MeshGateway {
       content: message?.content ?? "",
       toolCalls: message?.tool_calls ?? [],
     };
+  }
+
+  async completeViaCompare({ model, messages, mode, signal }) {
+    const rows = await this.compareInitial({ models: [model], messages, mode, signal });
+    const row = rows[0];
+    if (row?.error) {
+      throw new Error(row.error);
+    }
+    if (!row?.content) {
+      throw new Error(`Mesh Compare returned no content for ${model}.`);
+    }
+    return row.content;
   }
 }
 

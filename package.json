@@ -8,10 +8,12 @@
   },
   "scripts": {
     "dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:demo": "MESH_COMPARE_DEMO=true npm run dev",
     "dev:client": "vite --host 0.0.0.0",
     "dev:server": "node --watch server/src/server.js",
     "build": "prisma generate && vite build",
     "start": "NODE_ENV=production node server/src/server.js",
+    "start:demo": "MESH_COMPARE_DEMO=true npm start",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
@@ -19,7 +21,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "smoke:mesh": "LIVE_MESH_SMOKE=true node server/src/scripts/mesh-smoke.js"
+    "smoke:mesh": "LIVE_MESH_SMOKE=true node server/src/scripts/mesh-smoke.js",
+    "test:mesh-compare-rounds": "LIVE_MESH_COMPARE_ROUNDS=true vitest run server/src/services/mesh-compare-rounds.live.test.js --reporter=verbose"
   },
   "dependencies": {
     "@fastify/cors": "^11.1.0",

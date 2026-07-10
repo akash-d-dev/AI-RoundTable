@@ -1,18 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { createCollapseState, normalizeCollapseState, toggleCompactState, toggleRoundState } from "./collapse-state.js";
+import {
+  areAllRoundsCollapsed,
+  collectRoundKeys,
+  createCollapseState,
+  normalizeCollapseState,
+  toggleAllRoundsState,
+  toggleRoundState,
+} from "./collapse-state.js";
 
 describe("collapse state", () => {
   it("uses an expanded default and normalizes invalid stored values", () => {
-    expect(createCollapseState()).toEqual({ compact: false, collapsedRounds: {} });
-    expect(normalizeCollapseState({ compact: "yes", collapsedRounds: null })).toEqual({ compact: true, collapsedRounds: {} });
+    expect(createCollapseState()).toEqual({ collapsedRounds: {} });
+    expect(normalizeCollapseState({ collapsedRounds: null })).toEqual({ collapsedRounds: {} });
   });
 
-  it("hides all rounds in compact mode and expands them all when switched off", () => {
+  it("collapses all rounds and expands them all when switched off", () => {
+    const roundKeys = ["exchange-1:0", "exchange-1:1"];
     const withCollapsedRound = toggleRoundState(createCollapseState(), "exchange-1:0");
-    const compact = toggleCompactState(withCollapsedRound);
+    const collapsed = toggleAllRoundsState(withCollapsedRound, roundKeys);
 
-    expect(compact).toEqual({ compact: true, collapsedRounds: { "exchange-1:0": true } });
-    expect(toggleCompactState(compact)).toEqual({ compact: false, collapsedRounds: {} });
+    expect(collapsed).toEqual({
+      collapsedRounds: { "exchange-1:0": true, "exchange-1:1": true },
+    });
+    expect(toggleAllRoundsState(collapsed, roundKeys)).toEqual({ collapsedRounds: {} });
   });
 
   it("toggles individual rounds without affecting other round state", () => {
@@ -21,5 +31,22 @@ describe("collapse state", () => {
 
     expect(second.collapsedRounds).toEqual({ "exchange-1:0": true, "exchange-1:1": true });
     expect(toggleRoundState(second, "exchange-1:0").collapsedRounds).toEqual({ "exchange-1:1": true });
+  });
+
+  it("detects when every round in the conversation is collapsed", () => {
+    const conversation = {
+      exchanges: [
+        {
+          discussion: { id: "exchange-1" },
+          turns: [{ round: 0 }, { round: 1 }],
+        },
+      ],
+    };
+    const roundKeys = collectRoundKeys(conversation);
+    const collapsed = toggleAllRoundsState(createCollapseState(), roundKeys);
+
+    expect(roundKeys).toEqual(["exchange-1:0", "exchange-1:1"]);
+    expect(areAllRoundsCollapsed(collapsed, roundKeys)).toBe(true);
+    expect(areAllRoundsCollapsed(toggleRoundState(collapsed, "exchange-1:0"), roundKeys)).toBe(false);
   });
 });

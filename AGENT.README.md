@@ -249,6 +249,7 @@ Start with `.env.example`. Important variables:
 ```text
 MESHAPI_API_KEY
 MESH_BASE_URL
+MESH_COMPARE_DEMO
 MESH_FAKE
 ORGANIZER_MODEL
 TAVILY_API_KEY
@@ -267,6 +268,13 @@ RATE_LIMIT_MAX
 ```
 
 Use `CLIENT_IP_SOURCE=socket` locally and `CLIENT_IP_SOURCE=railway` on Railway. `GUEST_IP_HASH_SECRET` must be an independent server-only secret. Rotating it resets guest quota identities.
+
+### Mesh Compare diagnostic mode
+
+`npm run dev:demo` enables the bounded hackathon diagnostic mode.
+It uses real Mesh Compare requests for initial turns, later turns, and organizer completions.
+The mode is visibly labeled in the client, disables Internet tools, and may still create billable model usage.
+Standard startup does not enable this behavior.
 
 ## Local Workflow
 
@@ -347,4 +355,3 @@ The next phase is frontend-only wiring around the backend that now exists:
 6. Send the first message through `POST /api/conversations/start`.
 7. Open sidebar chats through `GET /api/conversations/:id` and delete through `DELETE /api/conversations/:id`.
 8. Add authenticated sidebar/login-gate E2E coverage.
-

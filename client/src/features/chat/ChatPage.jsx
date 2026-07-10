@@ -16,7 +16,7 @@ import {
 } from "../../lib/api.js";
 import { isAuthMessage, isAuthSuccessMessage, popupFeatures, waitForAuthenticatedUser } from "./auth-popup.js";
 import { chatReducer, createChatState } from "./chat-state.js";
-import { normalizeCollapseState, toggleCompactState, toggleRoundState } from "./collapse-state.js";
+import { areAllRoundsCollapsed, collectRoundKeys, normalizeCollapseState, toggleAllRoundsState, toggleRoundState } from "./collapse-state.js";
 import { Composer } from "./Composer.jsx";
 import { ConversationSidebar } from "./ConversationSidebar.jsx";
 import { INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
@@ -29,6 +29,7 @@ const TERMINAL_EVENTS = new Set(["discussion_completed", "discussion_failed", "d
 export function ChatPage() {
   const [chat, dispatch] = useReducer(chatReducer, undefined, createChatState);
   const [models, setModels] = useState([]);
+  const [executionMode, setExecutionMode] = useState("standard");
   const [auth, setAuth] = useState({ user: null, status: "loading", error: "" });
   const [access, setAccess] = useState(createLoadingAccess);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
@@ -65,7 +66,8 @@ export function ChatPage() {
   const requiredHits = estimateMeshCalls(selectedModels.length, rounds);
   const isGuest = access.status !== "loading" && !access.authenticated;
   const isAuditableAllowed = access.allowedModes.includes("auditable");
-  const internetAllowed = Boolean(access.tools.internet);
+  const isCompareDemo = executionMode === "compare-demo";
+  const internetAllowed = Boolean(access.tools.internet && !isCompareDemo);
   const quotaBlocked = Boolean(isGuest && access.quota && requiredHits > access.quota.remaining);
 
   const selectedCountWarning = useMemo(() => {
@@ -73,6 +75,9 @@ export function ChatPage() {
     if (selectedModels.length > 5) return "Choose 5 models max.";
     return "";
   }, [selectedModels.length]);
+
+  const roundKeys = useMemo(() => collectRoundKeys(conversation), [conversation]);
+  const areRoundsCollapsed = areAllRoundsCollapsed(collapseState, roundKeys);
 
   const loadHistoryPage = useCallback(async (targetMode, { append = false, cursor = null } = {}) => {
     const requestId = ++historyRequestRef.current[targetMode];
@@ -148,6 +153,7 @@ export function ChatPage() {
 
       if (modelsResult.status === "fulfilled") {
         setModels(modelsResult.value.models);
+        setExecutionMode(modelsResult.value.executionMode ?? "standard");
       } else {
         dispatch({ type: "workspace/patch", mode: "regular", patch: { error: modelsResult.reason.message } });
       }
@@ -491,6 +497,7 @@ export function ChatPage() {
         onContextChange={(nextContext) => patchWorkspace(mode, { context: nextContext })}
         isLocked={isLocked}
         user={auth.user}
+        authStatus={auth.status}
         authError={auth.error}
         isAuthenticating={isAuthenticating}
         onLogin={() => startLogin()}
@@ -498,6 +505,7 @@ export function ChatPage() {
         accessStatus={access.status}
         isAuditableAllowed={isAuditableAllowed}
         quota={isGuest ? access.quota : null}
+        executionMode={executionMode}
         onOpenHistory={() => dispatch({ type: "drawer/set", open: true })}
       />
 
@@ -540,12 +548,13 @@ export function ChatPage() {
             canCancel={canCancel}
             error={composerError}
             errorAction={showLoginAction ? { label: "Log in", onClick: () => startLogin() } : null}
-            areRoundsCollapsed={collapseState.compact}
+            areRoundsCollapsed={areRoundsCollapsed}
             onToggleRounds={() => patchWorkspace(mode, {
-              collapseState: normalizeCollapseState(toggleCompactState(collapseState)),
+              collapseState: normalizeCollapseState(toggleAllRoundsState(collapseState, roundKeys)),
             })}
             internetAllowed={internetAllowed}
             internetEnabled={Boolean(internetAllowed && toolAccess[INTERNET_ACCESS])}
+            internetUnavailableReason={isCompareDemo ? "Unavailable while Compare diagnostic mode is active." : ""}
             onRequestInternetLogin={() => startLogin({ type: "internet", mode })}
             onToggleInternet={toggleInternet}
           />

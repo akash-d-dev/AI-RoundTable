@@ -1,25 +1,55 @@
 export function createCollapseState() {
   return {
-    compact: false,
     collapsedRounds: {},
   };
 }
 
 export function normalizeCollapseState(state) {
   return {
-    compact: Boolean(state?.compact),
     collapsedRounds: state?.collapsedRounds && typeof state.collapsedRounds === "object" ? state.collapsedRounds : {},
   };
 }
 
-export function toggleCompactState(state) {
+export function collectRoundKeys(conversation) {
+  const keys = [];
+
+  for (const exchange of conversation?.exchanges ?? []) {
+    const discussionId = exchange.discussion?.id;
+    if (!discussionId) continue;
+
+    const roundNumbers = new Set();
+    for (const turn of exchange.turns ?? []) {
+      roundNumbers.add(turn.round);
+    }
+
+    for (const roundNumber of roundNumbers) {
+      keys.push(`${discussionId}:${roundNumber}`);
+    }
+  }
+
+  return keys;
+}
+
+export function areAllRoundsCollapsed(state, roundKeys) {
+  if (!roundKeys.length) return false;
+
+  const current = normalizeCollapseState(state);
+  return roundKeys.every((roundKey) => current.collapsedRounds[roundKey]);
+}
+
+export function toggleAllRoundsState(state, roundKeys) {
   const current = normalizeCollapseState(state);
 
-  if (current.compact) {
+  if (areAllRoundsCollapsed(current, roundKeys)) {
     return createCollapseState();
   }
 
-  return { ...current, compact: true };
+  const collapsedRounds = { ...current.collapsedRounds };
+  for (const roundKey of roundKeys) {
+    collapsedRounds[roundKey] = true;
+  }
+
+  return { collapsedRounds };
 }
 
 export function toggleRoundState(state, roundKey) {

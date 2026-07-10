@@ -60,7 +60,6 @@ export function Thread({ conversation, mode, collapseState, onToggleRound, isLoa
           key={exchange.discussion.id}
           exchange={exchange}
           mode={conversation.conversation.mode}
-          compact={collapseState?.compact}
           collapsedRounds={collapseState?.collapsedRounds ?? {}}
           onToggleRound={onToggleRound}
         />
@@ -70,7 +69,7 @@ export function Thread({ conversation, mode, collapseState, onToggleRound, isLoa
   );
 }
 
-function ExchangeThread({ exchange, mode, compact, collapsedRounds, onToggleRound }) {
+function ExchangeThread({ exchange, mode, collapsedRounds, onToggleRound }) {
   const { brief, discussion, turns } = exchange;
   const rounds = useMemo(() => buildRoundGroups(turns, mode), [turns, mode]);
   const isRunning = ["queued", "running"].includes(discussion.status);
@@ -78,20 +77,18 @@ function ExchangeThread({ exchange, mode, compact, collapsedRounds, onToggleRoun
   return (
     <div className="space-y-3">
       <UserBubble text={discussion.question} />
-      {!compact
-        ? rounds.map((round) => {
-            const roundKey = `${discussion.id}:${round.number}`;
-            const collapsed = Boolean(collapsedRounds[roundKey]);
+      {rounds.map((round) => {
+        const roundKey = `${discussion.id}:${round.number}`;
+        const collapsed = Boolean(collapsedRounds[roundKey]);
 
-            return (
-              <section key={roundKey} className="space-y-3">
-                <StageMarker label={round.label} collapsed={collapsed} onToggle={() => onToggleRound(roundKey)} />
-                {!collapsed ? round.turns.map((turn) => <ModelBubble key={turn.id} turn={turn} mode={mode} />) : null}
-              </section>
-            );
-          })
-        : null}
-      {isRunning && !compact ? (
+        return (
+          <section key={roundKey} className="space-y-3">
+            <StageMarker label={round.label} collapsed={collapsed} onToggle={() => onToggleRound(roundKey)} />
+            {!collapsed ? round.turns.map((turn) => <ModelBubble key={turn.id} turn={turn} mode={mode} />) : null}
+          </section>
+        );
+      })}
+      {isRunning ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-3 py-2 text-xs font-semibold text-slate-500">
           Waiting for next model turn...
         </div>

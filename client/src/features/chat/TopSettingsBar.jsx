@@ -13,6 +13,7 @@ export function TopSettingsBar({
   onContextChange,
   isLocked,
   user,
+  authStatus,
   authError,
   isAuthenticating,
   onLogin,
@@ -20,6 +21,7 @@ export function TopSettingsBar({
   accessStatus,
   isAuditableAllowed,
   quota,
+  executionMode,
   onOpenHistory,
 }) {
   const meshCalls = estimateMeshCalls(selectedModels.length, rounds);
@@ -71,6 +73,15 @@ export function TopSettingsBar({
           <span className="rounded-full bg-slate-100 px-3.5 py-[5px] font-bold text-slate-600" title="Estimated Mesh API calls for this chat">
             Mesh hits: {meshCalls}
           </span>
+
+          {executionMode === "compare-demo" ? (
+            <span
+              className="rounded-full border border-amber-300 bg-amber-50 px-3 py-[5px] text-xs font-bold text-amber-800"
+              title="Diagnostic mode uses real Mesh Compare calls that may still be billed"
+            >
+              Compare demo · billable
+            </span>
+          ) : null}
 
           {quota ? (
             <span className="rounded-full bg-amber-50 px-3 py-[5px] text-xs font-bold text-amber-700">
@@ -127,7 +138,15 @@ export function TopSettingsBar({
               </button>
             ))}
           </div>
-          {user ? (
+          {authStatus === "loading" ? (
+            <div
+              className="flex h-[42px] min-w-[7.5rem] items-center justify-center rounded-2xl border border-slate-200 bg-white px-3 shadow-sm"
+              aria-busy="true"
+              aria-label="Loading account"
+            >
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-ink" />
+            </div>
+          ) : user ? (
             <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white py-[5px] pl-2.5 pr-[5px] shadow-sm">
               <span className="max-w-36 truncate text-[13px] font-semibold text-slate-600" title={user.email}>
                 {user.displayName ?? user.email}

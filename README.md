@@ -144,6 +144,28 @@ Run an opt-in paid Mesh smoke test:
 LIVE_MESH_SMOKE=true npm run smoke:mesh
 ```
 
+## Mesh Compare Diagnostic Mode
+
+Use this mode only to reproduce and document the Mesh Compare billing discrepancy.
+It routes initial turns, later turns, and organizer completions through `POST /v1/chat/compare`.
+The responses are real model responses and Mesh may still bill every underlying model call.
+Internet tools are disabled because Compare does not support the chat tool-call contract.
+Auditable responses rely on prompt-enforced JSON because Compare does not expose the normal structured-output contract used by Chat Completions.
+Do not combine this mode with `MESH_FAKE=true`.
+
+```bash
+npm run dev:demo
+```
+
+For a production build, use either `npm run start:demo` or `npm start -- --demo`.
+Normal `npm run dev` and `npm start` continue using Chat Completions after round zero.
+
+Run the bounded live reproduction separately:
+
+```bash
+npm run test:mesh-compare-rounds
+```
+
 ## Railway Deploy
 
 Create a Railway project.

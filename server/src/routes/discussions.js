@@ -6,6 +6,7 @@ import {
   listConversationsQuerySchema,
   startConversationSchema,
 } from "../../../shared/contracts.js";
+import { config } from "../config.js";
 import { calculateMeshHits, GuestAccessError } from "../services/guest-access.js";
 import { guestAccessErrorPayload, guestAccessUnavailable } from "./access.js";
 
@@ -36,6 +37,16 @@ export async function discussionRoutes(app, {
   }
 
   async function admitRun(request, reply, { mode, tools, models, rounds }) {
+    if (config.meshCompareDemo && tools?.internet) {
+      reply.code(400);
+      return {
+        ok: false,
+        body: {
+          error: "Internet tools are unavailable in Mesh Compare diagnostic mode.",
+          code: "COMPARE_DEMO_TOOLS_UNAVAILABLE",
+        },
+      };
+    }
     if (request.auth) return { ok: true, reservation: null };
     if (mode !== "regular" || tools?.internet) {
       return { ok: false, body: loginRequired(reply) };
@@ -96,6 +107,7 @@ export async function discussionRoutes(app, {
 
   app.get("/models", async () => ({
     models: CURATED_MODELS,
+    executionMode: config.meshCompareDemo ? "compare-demo" : "standard",
   }));
 
   app.post("/discussions", async (request, reply) => {

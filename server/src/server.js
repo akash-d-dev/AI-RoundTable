@@ -10,6 +10,10 @@ import { GuestAccessService } from "./services/guest-access.js";
 
 assertRuntimeConfig();
 
+if (config.meshCompareDemo) {
+  console.warn("Mesh Compare diagnostic mode is active. Real model usage may still be billed.");
+}
+
 const store = createStore();
 await store.migrate();
 const persistentStore = config.databaseUrl ? new PrismaStore() : null;
