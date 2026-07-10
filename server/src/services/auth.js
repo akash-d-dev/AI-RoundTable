@@ -64,8 +64,13 @@ function setCookie(reply, value) {
   reply.header("Set-Cookie", current ? [...(Array.isArray(current) ? current : [current]), value] : value);
 }
 
-function popupPage({ ok, origin, message }) {
-  const event = JSON.stringify({ type: "ai-council:auth", ok, ...(message ? { message } : {}) }).replaceAll("<", "\\u003c");
+function popupPage({ ok, origin, message, user }) {
+  const event = JSON.stringify({
+    type: "ai-council:auth",
+    ok,
+    ...(message ? { message } : {}),
+    ...(user ? { user } : {}),
+  }).replaceAll("<", "\\u003c");
   const targetOrigin = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<!doctype html><html><head><meta charset="utf-8"><title>${ok ? "Signed in" : "Sign in failed"}</title></head><body><script>window.opener?.postMessage(${event}, ${targetOrigin});window.close();</script><p>${ok ? "Signed in. You can close this window." : "Sign in failed. You can close this window."}</p></body></html>`;
 }
@@ -246,7 +251,7 @@ export class AuthService {
   }
 }
 
-export function authPopupResponse(reply, { ok, authService, message }) {
+export function authPopupResponse(reply, { ok, authService, message, user }) {
   return reply
     .header("Cache-Control", "no-store")
     // The callback is a deliberately tiny, same-origin popup document. It needs
@@ -254,5 +259,5 @@ export function authPopupResponse(reply, { ok, authService, message }) {
     // Helmet's stricter CSP.
     .header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'")
     .type("text/html; charset=utf-8")
-    .send(popupPage({ ok, origin: authService.popupOrigin, message }));
+    .send(popupPage({ ok, origin: authService.popupOrigin, message, user }));
 }

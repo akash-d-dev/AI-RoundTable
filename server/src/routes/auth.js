@@ -21,13 +21,13 @@ export async function authRoutes(app, { authService }) {
 
   app.get("/auth/google/callback", async (request, reply) => {
     try {
-      await authService.complete({
+      const user = await authService.complete({
         code: request.query?.code,
         state: request.query?.state,
         request,
         reply,
       });
-      return authPopupResponse(reply, { ok: true, authService });
+      return authPopupResponse(reply, { ok: true, authService, user });
     } catch (error) {
       if (!(error instanceof AuthError)) request.log.error(error);
       return authPopupResponse(reply, {

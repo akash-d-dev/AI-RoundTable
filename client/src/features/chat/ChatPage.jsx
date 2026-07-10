@@ -11,7 +11,7 @@ import {
   logout,
   openDiscussionEvents,
 } from "../../lib/api.js";
-import { isAuthMessage, isAuthSuccessMessage, popupFeatures } from "./auth-popup.js";
+import { isAuthMessage, isAuthSuccessMessage, popupFeatures, waitForAuthenticatedUser } from "./auth-popup.js";
 import { createCollapseState, normalizeCollapseState, toggleCompactState, toggleRoundState } from "./collapse-state.js";
 import { Composer } from "./Composer.jsx";
 import { createToolAccessState, INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
@@ -163,23 +163,21 @@ export function ChatPage() {
 
   function startLogin() {
     loginCleanupRef.current?.();
-    const popup = window.open("/api/auth/google", "ai-council-google-login", popupFeatures());
-    if (!popup) {
-      setAuth((current) => ({ ...current, error: "Your browser blocked the login popup. Please allow popups and try again." }));
-      return;
-    }
-
-    setIsAuthenticating(true);
-    setAuth((current) => ({ ...current, error: "" }));
+    let popup = null;
+    let closeWatcher = null;
+    let isSettled = false;
+    let isRecovering = false;
     const cleanup = () => {
       window.removeEventListener("message", handleMessage);
-      window.clearInterval(closeWatcher);
+      if (closeWatcher) window.clearInterval(closeWatcher);
       if (loginCleanupRef.current === cleanup) loginCleanupRef.current = null;
     };
-    const finish = async () => {
+    const finish = async (knownUser = null) => {
+      if (isSettled) return;
+      isSettled = true;
       cleanup();
       try {
-        const { user } = await getCurrentUser();
+        const user = knownUser ?? (await waitForAuthenticatedUser(getCurrentUser));
         if (!user) throw new Error("Google sign-in did not create a session. Please try again.");
         await acceptAuthenticatedUser(user);
       } catch (err) {
@@ -191,20 +189,41 @@ export function ChatPage() {
     const handleMessage = (event) => {
       if (!isAuthMessage(event, popup)) return;
       if (isAuthSuccessMessage(event, popup)) {
-        finish();
+        finish(event.data?.user ?? null);
         return;
       }
       cleanup();
       setIsAuthenticating(false);
       setAuth((current) => ({ ...current, error: event.data?.message ?? "Google sign-in could not be completed." }));
     };
-    const closeWatcher = window.setInterval(() => {
+    // Attach before opening the popup: an existing Google session can finish
+    // fast enough that registering afterward occasionally misses the callback.
+    window.addEventListener("message", handleMessage);
+    popup = window.open("/api/auth/google", "ai-council-google-login", popupFeatures());
+    if (!popup) {
+      cleanup();
+      setAuth((current) => ({ ...current, error: "Your browser blocked the login popup. Please allow popups and try again." }));
+      return;
+    }
+
+    setIsAuthenticating(true);
+    setAuth((current) => ({ ...current, error: "" }));
+    closeWatcher = window.setInterval(async () => {
       if (!popup.closed) return;
+      if (isSettled || isRecovering) return;
+      isRecovering = true;
+      // This path is only a fallback for browsers that close the popup before
+      // delivering postMessage. Normal successful logins use the user included
+      // in the callback event and do not need another database-backed request.
+      const user = await waitForAuthenticatedUser(getCurrentUser);
+      if (user) {
+        await finish(user);
+        return;
+      }
       cleanup();
       setIsAuthenticating(false);
     }, 300);
     loginCleanupRef.current = cleanup;
-    window.addEventListener("message", handleMessage);
   }
 
   async function signOut() {
