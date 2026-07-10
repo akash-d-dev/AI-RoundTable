@@ -1,5 +1,7 @@
 # Auditable AI Decision Room
 
+Agents and new contributors should begin with [`AGENT.README.md`](AGENT.README.md) for the current architecture, implemented behavior, repository map, and engineering invariants.
+
 Hackathon MVP for [Mesh Hack 2026](https://hack.meshapi.ai/).
 Ask one important question, let several Mesh-routed models deliberate, then either inspect an auditable brief or read a concise free-form debate wrap-up.
 
