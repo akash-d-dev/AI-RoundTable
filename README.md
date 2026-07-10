@@ -20,10 +20,9 @@ Each brief item must cite real turn IDs, and the backend rejects unsupported org
 - Fastify backend with a single visible Mesh gateway.
 - Mesh Compare API for independent round-zero fan-out.
 - Mode-aware Mesh Chat Completions for free-form debates or structured critiques and synthesis.
+- Optional Internet search through Tavily when enabled from the Tools picker.
 - Server-Sent Events for live progress and reconnect recovery.
-- PostgreSQL persistence when `DATABASE_URL` is set.
-- In-memory store for local demos and deterministic tests.
-- Automatic 24-hour discussion expiry.
+- Session-only in-memory chats that are discarded on page refresh or server restart until login is available.
 - Cancellation, partial model failures, prompt size caps, model caps, round caps, and rate limits.
 
 ## Mesh Call Paths
@@ -46,6 +45,7 @@ cp .env.example .env
 ```
 
 Set `MESHAPI_API_KEY` in `.env`.
+Set `TAVILY_API_KEY` to enable Internet search for a discussion.
 For no-cost local UI testing, run with fake Mesh:
 
 ```bash
@@ -60,9 +60,13 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-## PostgreSQL (Prisma + Supabase)
+## Future PostgreSQL Support
 
-Set both URLs in `.env`:
+The Prisma schema remains in the repository for future authenticated chat history.
+The current runtime does not connect to or write chat data to PostgreSQL.
+Do not expect conversations to survive a refresh or restart before login is implemented.
+
+When authentication is introduced, configure these URLs:
 
 ```bash
 DATABASE_URL=postgresql://...pooler...:6543/postgres?pgbouncer=true
@@ -77,10 +81,10 @@ npm run db:generate
 npm run db:migrate
 ```
 
-On Render, set the same env vars and use start command:
+On Render, use the start command:
 
 ```bash
-npx prisma migrate deploy && npm start
+npm start
 ```
 
 ## Tests
@@ -99,12 +103,12 @@ LIVE_MESH_SMOKE=true npm run smoke:mesh
 
 ## Railway Deploy
 
-Create a Railway project with a PostgreSQL service.
+Create a Railway project.
 Add these variables:
 
 ```bash
 MESHAPI_API_KEY=rsk_your_key_here
-DATABASE_URL=postgres://...
+TAVILY_API_KEY=tvly_your_key_here
 NODE_ENV=production
 ORGANIZER_MODEL=google/gemini-2.5-flash
 ```
@@ -123,7 +127,7 @@ The production server serves the built Vite app and Fastify API from one origin.
 
 ## Limitations
 
-The MVP only uses the user question and pasted context.
+Internet search is optional and requires a server-side Tavily API key.
 It labels model claims as assertions, not verified facts.
 It does not perform web research or document RAG yet.
 It intentionally avoids confidence scores because agreement can hide lost evidence.

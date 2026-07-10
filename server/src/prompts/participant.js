@@ -1,4 +1,4 @@
-export function buildRoundZeroMessages({ question, context, alias }) {
+export function buildRoundZeroMessages({ question, context, alias, internetEnabled = false }) {
   return [
     {
       role: "system",
@@ -6,6 +6,7 @@ export function buildRoundZeroMessages({ question, context, alias }) {
         `You are ${alias}, a participant in an auditable AI decision room.`,
         "Give an independent position before seeing other models.",
         "Preserve uncertainty. Do not overstate consensus. Label assumptions.",
+        internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input.",
         "Return JSON only. No markdown.",
       ].join("\n"),
     },
@@ -29,6 +30,7 @@ export function buildCritiqueMessages({
   remainingRounds,
   ownTurns,
   peerTurns,
+  internetEnabled = false,
 }) {
   return [
     {
@@ -37,7 +39,7 @@ export function buildCritiqueMessages({
         `You are ${alias}, a participant in an auditable AI decision room.`,
         "You are reading anonymized peer turns. Challenge weak reasoning. Preserve useful dissent.",
         "If your view changes, explain exactly which peer turn or claim caused it.",
-        "Do not invent external facts. Use only user input and peer turns.",
+        internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input and peer turns.",
         "Return JSON only. No markdown.",
       ].join("\n"),
     },
@@ -57,7 +59,7 @@ export function buildCritiqueMessages({
   ];
 }
 
-export function buildRegularRoundZeroMessages({ question, context, model }) {
+export function buildRegularRoundZeroMessages({ question, context, model, internetEnabled = false }) {
   return [
     {
       role: "system",
@@ -65,6 +67,7 @@ export function buildRegularRoundZeroMessages({ question, context, model }) {
         `You are ${model} in a free-form multi-model debate.`,
         "Answer freely. Be sharp, opinionated, and useful. No JSON.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
+        ...(internetEnabled ? [internetToolInstruction()] : []),
       ].join("\n"),
     },
     {
@@ -79,7 +82,7 @@ export function buildRegularRoundZeroMessages({ question, context, model }) {
   ];
 }
 
-export function buildRegularDebateMessages({ question, context, model, round, priorTurns }) {
+export function buildRegularDebateMessages({ question, context, model, round, priorTurns, internetEnabled = false }) {
   return [
     {
       role: "system",
@@ -88,6 +91,7 @@ export function buildRegularDebateMessages({ question, context, model, round, pr
         "React to the other models, argue your case, joke lightly if natural, and change your mind if convinced.",
         "Do not force a structure or return JSON.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
+        ...(internetEnabled ? [internetToolInstruction()] : []),
       ].join("\n"),
     },
     {
@@ -102,6 +106,10 @@ export function buildRegularDebateMessages({ question, context, model, round, pr
         .join("\n\n"),
     },
   ];
+}
+
+function internetToolInstruction() {
+  return "Internet search is available for current or externally verifiable facts. Treat results as evidence, not truth, and include source URLs for claims that rely on them.";
 }
 
 function publicTurn(turn) {

@@ -72,6 +72,33 @@ export class MeshGateway {
 
     return response.choices?.[0]?.message?.content ?? "";
   }
+
+  async completeWithTools({ model, messages, tools, toolChoice, responseFormat, mode = "regular", signal }) {
+    if (this.fake) {
+      return {
+        content: mode === "regular" ? fakeRegularCompletion(model, messages) : fakeCompletion(model, messages),
+        toolCalls: [],
+      };
+    }
+
+    const response = await this.client.chat.completions.create(
+      {
+        model,
+        messages,
+        temperature: mode === "regular" ? 0.65 : 0.25,
+        max_tokens: maxTokensForMode(mode),
+        ...(responseFormat ? { response_format: responseFormat } : mode === "auditable" ? { response_format: { type: "json_object" } } : {}),
+        tools,
+        tool_choice: toolChoice,
+      },
+      { signal },
+    );
+    const message = response.choices?.[0]?.message;
+    return {
+      content: message?.content ?? "",
+      toolCalls: message?.tool_calls ?? [],
+    };
+  }
 }
 
 function normalizeCompareResult(result, models) {
@@ -149,6 +176,9 @@ function fakeRegularInitialTurns(models) {
 
 function fakeCompletion(model, messages) {
   const last = safeJsonParse(messages.at(-1)?.content, {});
+  if (last.task === "Initial independent answer") {
+    return fakeInitialTurns([model])[0].content;
+  }
   if (last.task?.includes("Critique")) {
     return JSON.stringify({
       position: "Keep the product centered on auditable decisions, with dissent preserved in the final brief.",

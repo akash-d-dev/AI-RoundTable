@@ -13,22 +13,34 @@ const BRIEF_SECTIONS = [
 ];
 
 export class OrganizerService {
-  constructor(meshGateway) {
+  constructor(meshGateway, toolCallingService = null) {
     this.meshGateway = meshGateway;
+    this.toolCallingService = toolCallingService;
   }
 
-  async createBrief({ discussion, turns, signal }) {
+  async createBrief({ discussion, turns, signal, onToolEvent }) {
+    const internetEnabled = Boolean(discussion.tools?.internet && this.toolCallingService);
     if (discussion.mode === "regular") {
-      const outcome = await this.meshGateway.completeText({
-        model: config.organizerModel,
-        messages: buildRegularOrganizerMessages({
-          question: discussion.question,
-          context: discussion.context,
-          turns,
-        }),
-        mode: discussion.mode,
-        signal,
+      const messages = buildRegularOrganizerMessages({
+        question: discussion.question,
+        context: discussion.context,
+        turns,
+        internetEnabled,
       });
+      const outcome = internetEnabled
+        ? await this.toolCallingService.complete({
+            model: config.organizerModel,
+            messages,
+            mode: discussion.mode,
+            signal,
+            onToolEvent,
+          })
+        : await this.meshGateway.completeText({
+            model: config.organizerModel,
+            messages,
+            mode: discussion.mode,
+            signal,
+          });
       return emptyBrief(outcome || "The organizer could not produce a debate summary.");
     }
 
@@ -36,14 +48,24 @@ export class OrganizerService {
       question: discussion.question,
       context: discussion.context,
       turns,
+      internetEnabled,
     });
 
-    const text = await this.meshGateway.completeJson({
-      model: config.organizerModel,
-      messages,
-      responseFormat: organizerResponseFormat,
-      signal,
-    });
+    const text = internetEnabled
+      ? await this.toolCallingService.complete({
+          model: config.organizerModel,
+          messages,
+          responseFormat: organizerResponseFormat,
+          mode: discussion.mode,
+          signal,
+          onToolEvent,
+        })
+      : await this.meshGateway.completeJson({
+          model: config.organizerModel,
+          messages,
+          responseFormat: organizerResponseFormat,
+          signal,
+        });
 
     const parsed = safeJsonParse(text, fallbackBrief());
     const normalized = briefSchema.parse({

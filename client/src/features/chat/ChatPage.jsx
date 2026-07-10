@@ -3,23 +3,25 @@ import { DEFAULT_MODELS } from "../../../../shared/contracts.js";
 import { cancelDiscussion, createConversation, createExchange, getConversation, getModels, openDiscussionEvents } from "../../lib/api.js";
 import { createCollapseState, normalizeCollapseState, toggleCompactState, toggleRoundState } from "./collapse-state.js";
 import { Composer } from "./Composer.jsx";
+import { createToolAccessState, INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
 import { Thread } from "./Thread.jsx";
 import { TopSettingsBar } from "./TopSettingsBar.jsx";
 
 const DEFAULT_CONTEXT =
   "Models should discuss the user's request directly, challenge weak assumptions, preserve disagreement, and end with a concise summary.";
 const MODES = ["regular", "auditable"];
-const CONVERSATION_STORAGE_KEY = "ai-council:conversation-ids:v1";
-const COLLAPSE_STORAGE_KEY = "ai-council:thread-collapse:v1";
+const LEGACY_CHAT_STORAGE_KEYS = ["ai-council:conversation-ids:v1", "ai-council:thread-collapse:v1"];
 
 export function ChatPage() {
   const [mode, setMode] = useState("auditable");
   const [models, setModels] = useState([]);
-  const [sessions, setSessions] = useState(() => createModeState());
-  const [collapseStates, setCollapseStates] = useState(() => readStoredCollapseStates());
+  const [sessions, setSessions] = useState(createModeState);
+  const [collapseStates, setCollapseStates] = useState(createCollapseStates);
+  const [toolAccessByMode, setToolAccessByMode] = useState(createToolAccessByMode);
 
   const session = sessions[mode];
   const collapseState = collapseStates[mode] ?? createCollapseState();
+  const toolAccess = toolAccessByMode[mode] ?? createToolAccessState();
   const { context, conversation, conversationId, error, input, isSubmitting, rounds, selectedModels } = session;
   const activeDiscussion = [...(conversation?.exchanges ?? [])]
     .reverse()
@@ -39,7 +41,6 @@ export function ChatPage() {
       })
       .catch((err) => {
         if (err.message === "Conversation not found") {
-          clearStoredConversationId(targetMode);
           updateModeSession(targetMode, (current) =>
             current.conversationId === id ? { ...createSession(), error: "" } : current,
           );
@@ -50,17 +51,10 @@ export function ChatPage() {
   }, [conversationId, mode]);
 
   useEffect(() => {
+    clearLegacyChatStorage();
     getModels()
       .then(({ models: rows }) => setModels(rows))
       .catch((err) => updateModeSession("auditable", (current) => ({ ...current, error: err.message })));
-
-    for (const targetMode of MODES) {
-      const id = readStoredConversationIds()[targetMode];
-      if (id) {
-        updateModeSession(targetMode, (current) => ({ ...current, conversationId: id }));
-        refreshStoredConversation(targetMode, id);
-      }
-    }
   }, []);
 
   useEffect(() => {
@@ -106,7 +100,6 @@ export function ChatPage() {
       if (!id) {
         const created = await createConversation({ mode, context });
         id = created.conversation.id;
-        storeConversationId(mode, id);
         updateModeSession(mode, (current) => ({ ...current, conversationId: id, conversation: created }));
       }
 
@@ -115,6 +108,7 @@ export function ChatPage() {
         context,
         models: selectedModels,
         rounds,
+        tools: toolAccess,
       });
       updateModeSession(mode, (current) => ({
         ...current,
@@ -171,26 +165,11 @@ export function ChatPage() {
         error={selectedCountWarning || error}
         areRoundsCollapsed={collapseState.compact}
         onToggleRounds={() => updateCollapseState(mode, toggleCompactState)}
+        internetEnabled={toolAccess[INTERNET_ACCESS]}
+        onToggleInternet={() => updateToolAccess(mode, (current) => toggleToolAccess(current, INTERNET_ACCESS))}
       />
     </main>
   );
-
-  function refreshStoredConversation(targetMode, id) {
-    getConversation(id)
-      .then((nextConversation) => {
-        updateModeSession(targetMode, (current) =>
-          current.conversationId === id
-            ? applyConversationSnapshot(current, nextConversation)
-            : current,
-        );
-      })
-      .catch(() => {
-        clearStoredConversationId(targetMode);
-        updateModeSession(targetMode, (current) =>
-          current.conversationId === id ? createSession() : current,
-        );
-      });
-  }
 
   function updateModeSession(targetMode, updater) {
     setSessions((current) => ({ ...current, [targetMode]: updater(current[targetMode]) }));
@@ -202,18 +181,31 @@ export function ChatPage() {
         ...current,
         [targetMode]: normalizeCollapseState(updater(current[targetMode])),
       };
-      storeCollapseStates(next);
       return next;
     });
+  }
+
+  function updateToolAccess(targetMode, updater) {
+    setToolAccessByMode((current) => ({
+      ...current,
+      [targetMode]: updater(current[targetMode]),
+    }));
   }
 }
 
 function createModeState() {
-  const storedIds = readStoredConversationIds();
   return {
-    regular: { ...createSession(), conversationId: storedIds.regular ?? null },
-    auditable: { ...createSession(), conversationId: storedIds.auditable ?? null },
+    regular: createSession(),
+    auditable: createSession(),
   };
+}
+
+function createCollapseStates() {
+  return Object.fromEntries(MODES.map((mode) => [mode, createCollapseState()]));
+}
+
+function createToolAccessByMode() {
+  return Object.fromEntries(MODES.map((mode) => [mode, createToolAccessState()]));
 }
 
 function createSession() {
@@ -240,33 +232,8 @@ function applyConversationSnapshot(session, conversation) {
   };
 }
 
-function readStoredConversationIds() {
-  try {
-    return JSON.parse(localStorage.getItem(CONVERSATION_STORAGE_KEY) ?? "{}");
-  } catch {
-    return {};
+function clearLegacyChatStorage() {
+  for (const key of LEGACY_CHAT_STORAGE_KEYS) {
+    localStorage.removeItem(key);
   }
-}
-
-function storeConversationId(mode, id) {
-  localStorage.setItem(CONVERSATION_STORAGE_KEY, JSON.stringify({ ...readStoredConversationIds(), [mode]: id }));
-}
-
-function clearStoredConversationId(mode) {
-  const ids = readStoredConversationIds();
-  delete ids[mode];
-  localStorage.setItem(CONVERSATION_STORAGE_KEY, JSON.stringify(ids));
-}
-
-function readStoredCollapseStates() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(COLLAPSE_STORAGE_KEY) ?? "{}");
-    return Object.fromEntries(MODES.map((mode) => [mode, normalizeCollapseState(stored[mode])]));
-  } catch {
-    return Object.fromEntries(MODES.map((mode) => [mode, createCollapseState()]));
-  }
-}
-
-function storeCollapseStates(states) {
-  localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(states));
 }

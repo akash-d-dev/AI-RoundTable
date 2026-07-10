@@ -55,7 +55,7 @@ test("regular and auditable tabs retain separate discussion sessions", async ({ 
   await expect(page.getByText("Final summary")).toHaveCount(0);
 });
 
-test("a follow-up keeps the conversation after changing models and reloading", async ({ page }) => {
+test("a follow-up keeps the conversation in the active page without persistence", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "regular" }).click();
   await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
@@ -73,13 +73,15 @@ test("a follow-up keeps the conversation after changing models and reloading", a
   await expect(page.getByText("Mistral Large 3").first()).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: "regular" }).click();
-  await expect(page.getByText("What is the strongest MVP direction?")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("How should we refine that direction?")).toBeVisible();
-  await expect(page.getByText("Final summary")).toHaveCount(2);
+  await expect(page.getByText("AI Council · Auditable")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("What is the strongest MVP direction?")).toHaveCount(0);
+  await expect(page.getByText("Final summary")).toHaveCount(0);
+  await expect(
+    page.evaluate(() => [localStorage.getItem("ai-council:conversation-ids:v1"), localStorage.getItem("ai-council:thread-collapse:v1")]),
+  ).resolves.toEqual([null, null]);
 });
 
-test("round collapsing is persisted independently for each mode", async ({ page }) => {
+test("round collapsing remains mode-specific for the active page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
   await page.getByPlaceholder("Ask the council...").fill("Show me an auditable collapse test.");
@@ -106,7 +108,35 @@ test("round collapsing is persisted independently for each mode", async ({ page 
 
   await roundZero.click();
   await expect(page.getByRole("button", { name: "Expand Round 0 · Independent" })).toHaveAttribute("aria-expanded", "false");
+});
+
+test("tool access is mode-specific and resets after reload", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Open tools" }).click();
+  await expect(page.getByRole("dialog", { name: "Tools" })).toBeVisible();
+  const internetToggle = page.getByRole("switch", { name: "Internet access" });
+  await expect(internetToggle).toHaveAttribute("aria-checked", "false");
+  await internetToggle.click();
+  await expect(internetToggle).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Close tools" }).click();
+  await expect(page.getByRole("dialog", { name: "Tools" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "regular" }).click();
+  await page.getByRole("button", { name: "Open tools" }).click();
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Tools" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "auditable" }).click();
+  await page.getByRole("button", { name: "Open tools" }).click();
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Close tools" }).click();
+  await page.getByPlaceholder("Ask the council...").fill("What current evidence should our team consider?");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+  await expect(page.getByText("Auditable summary")).toBeVisible({ timeout: 20_000 });
 
   await page.reload();
-  await expect(page.getByRole("button", { name: "Expand Round 0 · Independent" })).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Open tools" }).click();
+  await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "false");
 });

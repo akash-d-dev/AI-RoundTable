@@ -1,4 +1,4 @@
-export function buildOrganizerMessages({ question, context, turns }) {
+export function buildOrganizerMessages({ question, context, turns, internetEnabled = false }) {
   return [
     {
       role: "system",
@@ -8,6 +8,7 @@ export function buildOrganizerMessages({ question, context, turns }) {
         "Only organize claims already present in the discussion.",
         "Every item must cite sourceTurnIds from the provided turns.",
         "If support is weak, put it in unresolvedQuestions or assumptions.",
+        ...(internetEnabled ? ["Internet search is available only to verify transcript claims. Do not add new claims beyond the supplied turns."] : []),
         "Return JSON only.",
       ].join("\n"),
     },
@@ -41,13 +42,14 @@ export function buildOrganizerMessages({ question, context, turns }) {
   ];
 }
 
-export function buildRegularOrganizerMessages({ question, context, turns }) {
+export function buildRegularOrganizerMessages({ question, context, turns, internetEnabled = false }) {
   return [
     {
       role: "system",
       content: [
         "Write a short plain-language wrap-up of the debate.",
         "Do not add new ideas, facts, recommendations, or citations.",
+        ...(internetEnabled ? ["Internet search is available only to verify transcript claims. Do not add new facts to the wrap-up."] : []),
         "Return one short outcome paragraph only.",
       ].join("\n"),
     },

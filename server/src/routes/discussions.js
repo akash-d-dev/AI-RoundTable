@@ -36,6 +36,7 @@ export async function discussionRoutes(app, { store, orchestrator }) {
       context: payload.context,
       models: payload.models,
       rounds: payload.rounds,
+      tools: payload.tools,
     });
     if (!discussion) {
       reply.code(404);

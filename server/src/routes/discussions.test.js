@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../app.js";
 import { MemoryStore } from "../db/memory-store.js";
 import { DiscussionOrchestrator } from "../services/discussion-orchestrator.js";
@@ -72,6 +72,33 @@ describe("discussion routes", () => {
     expect(snapshot.brief.payload.outcome).toContain("The debate converged");
     expect(snapshot.brief.payload.agreements).toEqual([]);
     expect(snapshot.brief.payload.invalidItems).toEqual([]);
+    await app.close();
+  });
+
+  it("uses tool-capable calls instead of Compare when Internet access is enabled", async () => {
+    const store = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const compareInitial = vi.spyOn(meshGateway, "compareInitial");
+    const completeWithTools = vi.spyOn(meshGateway, "completeWithTools");
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
+    const app = await buildApp({ store, orchestrator });
+
+    const createResponse = await app.inject({
+      method: "POST",
+      url: "/api/discussions",
+      payload: {
+        question: "What current evidence should our team consider?",
+        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        rounds: 1,
+        tools: { internet: true },
+      },
+    });
+    const id = createResponse.json().discussion.id;
+    const snapshot = await waitForDiscussion(app, id, "completed");
+
+    expect(snapshot.discussion.tools).toEqual({ internet: true });
+    expect(compareInitial).not.toHaveBeenCalled();
+    expect(completeWithTools).toHaveBeenCalledTimes(5);
     await app.close();
   });
 

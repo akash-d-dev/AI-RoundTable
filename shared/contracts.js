@@ -19,6 +19,12 @@ export const PROMPT_LIMITS = {
   regularMaxTokens: 1_600,
 };
 
+export const toolAccessSchema = z
+  .object({
+    internet: z.boolean().default(false),
+  })
+  .default({ internet: false });
+
 export const DEFAULT_MODELS = [
   "openai/gpt-4o-mini",
   "google/gemini-2.5-flash",
@@ -68,6 +74,7 @@ export const createDiscussionSchema = z.object({
     .max(MODEL_LIMITS.max)
     .refine((models) => new Set(models).size === models.length, "Models must be unique."),
   rounds: z.number().int().min(ROUND_LIMITS.min).max(ROUND_LIMITS.max),
+  tools: toolAccessSchema,
 });
 
 export const createConversationSchema = z.object({
@@ -80,6 +87,7 @@ export const createExchangeSchema = createDiscussionSchema.pick({
   context: true,
   models: true,
   rounds: true,
+  tools: true,
 });
 
 export const turnPayloadSchema = z.object({
