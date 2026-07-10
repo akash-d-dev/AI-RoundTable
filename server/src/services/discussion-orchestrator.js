@@ -10,7 +10,7 @@ import {
 } from "../prompts/participant.js";
 import { shortModelName } from "../../../shared/model-labels.js";
 import { compactError, safeJsonParse } from "./json.js";
-import { OrganizerService } from "./organizer.js";
+import { fallbackBriefFromTurns, OrganizerService } from "./organizer.js";
 import { buildExchangeContext } from "./conversation-history.js";
 import {
   assertPromptFits,
@@ -282,17 +282,25 @@ export class DiscussionOrchestrator {
     await this.store.addEvent(discussionId, "stage_started", { stage: "organizer" });
     const successfulTurns = (await this.store.listTurns(discussionId)).filter(isSpokenTurn);
     const briefStream = this.startBriefStream(discussion);
-    const generatedBrief = await this.organizer.createBrief({
-      discussion,
-      turns: successfulTurns,
-      signal,
-      onToolEvent: this.createToolEventHandler(discussion, {
-        model: config.organizerModel,
-        round: null,
-        phase: "organizer",
-      }),
-      onDelta: (delta) => this.appendBriefDelta(discussion, briefStream, delta),
-    });
+    let generatedBrief;
+    try {
+      generatedBrief = await this.organizer.createBrief({
+        discussion,
+        turns: successfulTurns,
+        signal,
+        onToolEvent: this.createToolEventHandler(discussion, {
+          model: config.organizerModel,
+          round: null,
+          phase: "organizer",
+        }),
+        onDelta: (delta) => this.appendBriefDelta(discussion, briefStream, delta),
+      });
+    } catch (error) {
+      this.throwIfStopped(discussionId, signal);
+      const organizerError = compactError(error);
+      generatedBrief = fallbackBriefFromTurns({ turns: successfulTurns, error: organizerError });
+      await this.store.addEvent(discussionId, "brief_fallback", { error: organizerError });
+    }
     this.throwIfStopped(discussionId, signal);
     const brief = annotateEarlyCompletion(generatedBrief, completionReason, endedAtRound);
     const savedBrief = await this.store.saveBrief(discussionId, "completed", brief);

@@ -9,6 +9,7 @@ export function buildRoundZeroMessages({ question, context, alias, internetEnabl
         "Give an independent position before seeing other models.",
         "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Preserve uncertainty. Do not overstate consensus. Label assumptions.",
+        "Be as detailed as the evidence needs. Finish your reasoning, but do not pad fields with filler.",
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input.",
         "Return JSON only. No markdown.",
       ].join("\n"),
@@ -42,6 +43,7 @@ export function buildCritiqueMessages({
         `You are ${alias}, a participant in an auditable AI decision room.`,
         "You are reading anonymized peer turns. Challenge weak reasoning. Preserve useful dissent.",
         "If your view changes, explain exactly which peer turn or claim caused it.",
+        "Be as detailed as the evidence needs. Finish your reasoning, but do not pad fields with filler.",
         refrainInstruction(),
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input and peer turns.",
         "Unless refraining, return JSON only. No markdown.",
@@ -152,18 +154,18 @@ function publicTurn(turn) {
 
 function participantShapeDescription() {
   return {
-    position: "Concise answer or current position.",
+    position: "Current position, with enough reasoning to make it auditable.",
     claims: [
       {
         id: "short-local-id",
-        text: "Atomic claim. Keep one idea per claim.",
+        text: "Atomic, evidence-grounded claim. Keep one idea per claim.",
         confidence: "low | medium | high",
       },
     ],
-    assumptions: ["Assumption needed for the position."],
-    uncertainties: ["Meaningful unknown or missing evidence."],
-    risks: ["Risk or failure mode."],
-    openQuestions: ["Question user should answer or investigate."],
+    assumptions: ["Assumption needed for the position. Use [] when none."],
+    uncertainties: ["Meaningful unknown or missing evidence. Use [] when none."],
+    risks: ["Risk or failure mode. Use [] when none."],
+    openQuestions: ["Question user should answer or investigate. Use [] when none."],
     challengedClaimIds: ["Peer claim IDs or turn IDs challenged this round."],
     strongestDisagreement: "Most important disagreement with peers.",
     retainedDissent: "Dissent you still hold after reading peers.",

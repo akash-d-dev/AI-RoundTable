@@ -1,4 +1,5 @@
 import { briefSchema } from "../../../shared/contracts.js";
+import { shortModelName } from "../../../shared/model-labels.js";
 import { buildOrganizerMessages, buildRegularOrganizerMessages, organizerResponseFormat } from "../prompts/organizer.js";
 import { config } from "../config.js";
 import { safeJsonParse } from "./json.js";
@@ -101,6 +102,27 @@ export function validateBriefSources(brief, turns) {
   return next;
 }
 
+export function fallbackBriefFromTurns({ turns, error }) {
+  const latestTurns = latestCompletedTurnsByModel(turns);
+  const positions = latestTurns
+    .map((turn) => `${shortModelName(turn.model)}: ${turn.payload?.position || turn.content}`)
+    .filter(Boolean);
+
+  return {
+    outcome: [
+      `The organizer could not generate its normal brief: ${error}`,
+      positions.length ? `Latest completed model positions:\n${positions.join("\n")}` : "No completed model positions were available.",
+    ].join("\n\n"),
+    agreements: [],
+    disagreements: [],
+    tradeOffs: [],
+    assumptions: sourceItems(turns, "assumptions", "Assumption"),
+    unresolvedQuestions: sourceItems(turns, "openQuestions", "Open question"),
+    opinionChanges: sourceItems(turns, "newInsight", "Model insight"),
+    invalidItems: [],
+  };
+}
+
 function fallbackBrief() {
   return {
     outcome: "The organizer could not produce a complete structured brief.",
@@ -125,4 +147,28 @@ function emptyBrief(outcome) {
     opinionChanges: [],
     invalidItems: [],
   };
+}
+
+function latestCompletedTurnsByModel(turns) {
+  const latest = new Map();
+  for (const turn of turns) {
+    const previous = latest.get(turn.model);
+    if (!previous || turn.round > previous.round || (turn.round === previous.round && turn.createdAt > previous.createdAt)) {
+      latest.set(turn.model, turn);
+    }
+  }
+  return [...latest.values()];
+}
+
+function sourceItems(turns, field, title) {
+  return turns.flatMap((turn) => {
+    const values = Array.isArray(turn.payload?.[field]) ? turn.payload[field] : [turn.payload?.[field]];
+    return values
+      .filter((value) => typeof value === "string" && value.trim())
+      .map((text) => ({
+        title: `${title} from ${shortModelName(turn.model)}`,
+        text,
+        sourceTurnIds: [turn.id],
+      }));
+  });
 }

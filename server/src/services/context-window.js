@@ -32,7 +32,7 @@ export function calculateContextTokens(conversation, exchanges) {
     exchanges,
     compactedThroughExchange: contextBoundary(conversation),
   });
-  const outputReserve = conversation.mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.maxTokens;
+  const outputReserve = conversation.mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.auditableMaxTokens;
   return estimateTokens(context) + PROMPT_OVERHEAD_TOKENS + outputReserve;
 }
 
@@ -67,7 +67,7 @@ export function withContextUsage(conversation, exchanges) {
 }
 
 export function assertPromptFits(messages, mode) {
-  const outputReserve = mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.maxTokens;
+  const outputReserve = mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.auditableMaxTokens;
   const projected = estimateTokens(messages) + outputReserve;
   if (projected >= CONTEXT_WINDOW.hardLimit) {
     const error = new Error("This round would exceed the 100k context window. Reduce models or rounds, or compact the chat.");

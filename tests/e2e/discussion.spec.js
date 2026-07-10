@@ -417,6 +417,56 @@ test("Auditable streaming shows progress without exposing partial JSON", async (
   await expect(page.getByText("hidden partial", { exact: false })).toHaveCount(0);
 });
 
+test("Auditable chat keeps a fallback summary visible after organizer failure", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const fallbackConversation = {
+    conversation: { id: "audit-fallback", mode: "auditable", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "audit-fallback-discussion",
+        question: "Which route should we take?",
+        status: "completed",
+        rounds: 1,
+        models: ["openai/gpt-4o-mini"],
+        tools: { internet: false },
+      },
+      turns: [{
+        id: "turn-fallback",
+        model: "openai/gpt-4o-mini",
+        alias: "GPT Mini",
+        round: 0,
+        phase: "independent",
+        status: "completed",
+        content: JSON.stringify({ position: "Choose the mountain route." }),
+        payload: { position: "Choose the mountain route.", assumptions: ["Weather stays stable"] },
+        createdAt: "2026-07-10T10:00:00.000Z",
+      }],
+      brief: {
+        status: "completed",
+        payload: {
+          outcome: "The organizer could not generate its normal brief: output limit.",
+          agreements: [],
+          disagreements: [],
+          tradeOffs: [],
+          assumptions: [{ title: "Assumption from GPT Mini", text: "Weather stays stable", sourceTurnIds: ["turn-fallback"] }],
+          unresolvedQuestions: [],
+          opinionChanges: [],
+          invalidItems: [],
+        },
+      },
+    }],
+  };
+  await page.route("**/api/conversations/audit-fallback", (route) => route.fulfill({ json: fallbackConversation }));
+
+  await page.goto("/auditable/audit-fallback");
+
+  await expect(page.getByText("Auditable summary")).toBeVisible();
+  await expect(page.getByText("organizer could not generate", { exact: false })).toBeVisible();
+  await expect(page.getByText("Assumptions (1)")).toBeVisible();
+  await page.getByText("Assumptions (1)").click();
+  await expect(page.getByRole("button", { name: "cite turn-fal" })).toBeVisible();
+});
+
 test("round collapsing remains in memory for the Regular workspace", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("10/10 free hits left")).toBeVisible();

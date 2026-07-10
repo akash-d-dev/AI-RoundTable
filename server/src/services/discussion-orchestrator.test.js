@@ -116,6 +116,36 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(snapshot.turns.filter((turn) => turn.round === 1).every((turn) => turn.payload.refrained)).toBe(true);
     expect(snapshot.brief.payload.outcome).toContain("Debate ended early in round 1");
   });
+
+  it("saves a source-linked fallback brief when the auditable organizer fails", async () => {
+    const store = new MemoryStore();
+    const opening = JSON.stringify({ position: "Choose the mountain route.", assumptions: ["Weather stays stable"] });
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
+      completeJson: vi.fn(async ({ messages }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          throw new Error("Model response exceeded the output limit before completing.");
+        }
+        return JSON.stringify({ position: "Choose the mountain route." });
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Which route?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+    const events = await store.listEvents(discussion.id);
+
+    expect(snapshot.discussion.status).toBe("completed");
+    expect(snapshot.brief.payload.outcome).toContain("organizer could not generate");
+    expect(snapshot.brief.payload.assumptions).toHaveLength(2);
+    expect(events.some((event) => event.type === "brief_fallback")).toBe(true);
+  });
 });
 
 describe("DiscussionOrchestrator round barriers", () => {

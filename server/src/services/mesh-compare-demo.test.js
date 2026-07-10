@@ -61,6 +61,22 @@ describe("Mesh Compare diagnostic transport", () => {
     );
   });
 
+  it("uses double the regular output budget for auditable responses", async () => {
+    const client = createClient();
+    client.chat.completions.create.mockImplementation(() => streamOf(
+      { choices: [{ delta: { content: "{}" } }] },
+      { choices: [{ delta: {}, finish_reason: "stop" }] },
+    ));
+    const gateway = new MeshGateway({ fake: false, compareOnly: false, client });
+
+    await gateway.streamJson({ model: "model-a", messages: [] });
+
+    expect(client.chat.completions.create).toHaveBeenCalledWith(
+      expect.objectContaining({ max_tokens: 6_400, stream: true }),
+      expect.any(Object),
+    );
+  });
+
   it("rejects a streamed response that ends because of the output limit", async () => {
     const client = createClient();
     client.chat.completions.create.mockImplementation(() => streamOf(

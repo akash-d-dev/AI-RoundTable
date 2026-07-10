@@ -518,7 +518,7 @@ function fakeRegularCompletion(model, messages) {
 }
 
 function maxTokensForMode(mode) {
-  return mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.maxTokens;
+  return mode === "regular" ? PROMPT_LIMITS.regularMaxTokens : PROMPT_LIMITS.auditableMaxTokens;
 }
 
 function sourceIds(turns = [], start, count) {

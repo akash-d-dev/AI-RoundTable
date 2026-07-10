@@ -18,8 +18,8 @@ export const CONVERSATION_HISTORY_LIMITS = {
 export const PROMPT_LIMITS = {
   question: 2_000,
   context: 16_000,
-  maxTokens: 1_100,
   regularMaxTokens: 3_200,
+  auditableMaxTokens: 6_400,
 };
 
 export const CONTEXT_WINDOW = {

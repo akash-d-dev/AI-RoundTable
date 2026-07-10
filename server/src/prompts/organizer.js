@@ -10,6 +10,7 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
         "Only organize claims already present in the discussion.",
         "Every item must cite sourceTurnIds from the provided turns.",
         "If support is weak, put it in unresolvedQuestions or assumptions.",
+        "Include all material decision evidence. Do not omit important detail to be brief, and do not add filler.",
         ...(internetEnabled ? ["Internet search is available only to verify transcript claims. Do not add new claims beyond the supplied turns."] : []),
         "Return JSON only.",
       ].join("\n"),

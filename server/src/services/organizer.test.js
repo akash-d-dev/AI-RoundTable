@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildOrganizerMessages, buildRegularOrganizerMessages } from "../prompts/organizer.js";
-import { OrganizerService, validateBriefSources } from "./organizer.js";
+import { fallbackBriefFromTurns, OrganizerService, validateBriefSources } from "./organizer.js";
 
 describe("organizer prompts", () => {
   const turn = {
@@ -47,6 +47,40 @@ describe("validateBriefSources", () => {
     expect(result.agreements[0].title).toBe("Valid");
     expect(result.invalidItems).toHaveLength(1);
     expect(result.invalidItems[0].title).toBe("Invalid");
+  });
+});
+
+describe("fallbackBriefFromTurns", () => {
+  it("keeps latest visible model positions and source-linked audit details", () => {
+    const brief = fallbackBriefFromTurns({
+      error: "Organizer unavailable",
+      turns: [
+        {
+          id: "turn-a",
+          model: "openai/gpt-4o-mini",
+          round: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          payload: { position: "First view", assumptions: ["Old assumption"] },
+          content: "First view",
+        },
+        {
+          id: "turn-b",
+          model: "openai/gpt-4o-mini",
+          round: 1,
+          createdAt: "2026-01-01T00:01:00.000Z",
+          payload: { position: "Latest view", assumptions: ["Current assumption"], openQuestions: ["What is the budget?"], newInsight: "Consider timing." },
+          content: "Latest view",
+        },
+      ],
+    });
+
+    expect(brief.outcome).toContain("GPT Mini: Latest view");
+    expect(brief.outcome).not.toContain("openai/gpt-4o-mini");
+    expect(brief.assumptions).toEqual([
+      { title: "Assumption from GPT Mini", text: "Old assumption", sourceTurnIds: ["turn-a"] },
+      { title: "Assumption from GPT Mini", text: "Current assumption", sourceTurnIds: ["turn-b"] },
+    ]);
+    expect(brief.unresolvedQuestions).toEqual([{ title: "Open question from GPT Mini", text: "What is the budget?", sourceTurnIds: ["turn-b"] }]);
   });
 });
 
