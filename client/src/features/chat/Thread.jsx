@@ -36,7 +36,7 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
     return (
       <section className="mx-auto flex w-full flex-1 flex-col justify-center px-4 py-5" aria-busy="true" aria-label="Loading chat">
         <div className="mx-auto w-full space-y-4">
-          <div className="ml-auto h-16 w-[55%] animate-pulse rounded-2xl bg-muted/80" />
+          <div className="mx-[5%] h-16 animate-pulse rounded-2xl bg-muted/80" />
           <div className="h-24 w-[70%] animate-pulse rounded-2xl bg-subtle" />
           <div className="h-20 w-[65%] animate-pulse rounded-2xl bg-subtle" />
           <div className="h-28 w-[75%] animate-pulse rounded-2xl bg-subtle" />
@@ -134,13 +134,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
       ) : null}
 
       {mode === "regular" && discussion.completionReason === "all_agents_refrained" ? (
-        <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-sm font-semibold text-secondary" role="status">
+        <div className="mx-[5%] rounded-xl border border-line bg-subtle px-3 py-2 text-sm font-semibold text-secondary" role="status">
           All models refrained in round {discussion.endedAtRound}. The council ended the debate early.
         </div>
       ) : null}
       {isSubmitting || isRunning ? (
         <div
-          className="flex items-center gap-2 rounded-2xl border border-dashed border-line-strong bg-surface/70 px-3 py-2 text-xs font-semibold text-tertiary"
+          className="mx-[5%] flex items-center gap-2 rounded-2xl border border-dashed border-line-strong bg-surface/70 px-3 py-2 text-xs font-semibold text-tertiary"
           role="status"
         >
           <span className="h-2 w-2 animate-pulse rounded-full bg-mesh" aria-hidden="true" />
@@ -152,7 +152,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
         </div>
       ) : null}
       {liveBrief && mode === "auditable" ? (
-        <div className="rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-3 text-sm font-semibold text-tertiary">
+        <div className="mx-[5%] rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-3 text-sm font-semibold text-tertiary">
           Building auditable summary...
         </div>
       ) : null}
@@ -168,7 +168,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
         </section>
       ) : null}
       {discussion.status === "cancelled" ? (
-        <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-xs font-semibold text-tertiary">
+        <div className="mx-[5%] rounded-xl border border-line bg-subtle px-3 py-2 text-xs font-semibold text-tertiary">
           Generation stopped
         </div>
       ) : null}
