@@ -31,7 +31,7 @@ export function TopSettingsBar({
   const meshCalls = estimateMeshCalls(selectedModels.length, rounds);
 
   return (
-    <section className="top-settings-bar shrink-0 border-b border-line bg-canvas/95 px-4 py-2 backdrop-blur">
+    <section className="top-settings-bar relative z-50 shrink-0 border-b border-line bg-canvas/95 px-4 py-2 backdrop-blur">
       <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 md:grid-cols-[auto_minmax(0,1fr)_auto]">
         <div className="col-span-2 min-w-0 md:col-span-1">
           <h1 className="text-[15.3px] font-bold tracking-tight text-primary">AI Council</h1>

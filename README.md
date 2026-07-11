@@ -1,201 +1,168 @@
-# Auditable AI Decision Room
+# AI RoundTable
 
-Agents and new contributors should begin with [`AGENT.README.md`](AGENT.README.md) for the current architecture, implemented behavior, repository map, and engineering invariants.
+Ask one important question.
+Several frontier models deliberate.
+You get either a free-form council debate or an auditable, citation-backed brief.
 
-Hackathon MVP for [Mesh Hack 2026](https://hack.meshapi.ai/).
-Ask one important question, let several Mesh-routed models deliberate, then either inspect an auditable brief or read a concise free-form debate wrap-up.
+Built for [Mesh Hack 2026](https://hack.meshapi.ai/).
+All inference routes through [Mesh API](https://meshapi.ai/).
 
-## Why This Is Different
+Setup, env vars, deploy, and tests live in [`setup.md`](setup.md).
+Agents should start with [`AGENT.README.md`](AGENT.README.md).
 
-Regular mode is a free-form council debate.
-Models see prior messages under their real names and reply in natural prose before receiving a short plain-language wrap-up.
+---
 
-Auditable mode focuses on auditability.
-Every model first answers independently.
-Later rounds use anonymized peer turns so models can critique without brand bias.
-The final organizer is not allowed to add new reasoning.
-Each brief item must cite real turn IDs, and the backend rejects unsupported organizer claims.
+## Intention
+
+Single-model answers hide disagreement, brand bias, and unsupported claims.
+AI RoundTable turns one question into a multi-model council:
+
+1. Pick 2–5 models and how many rounds they get.
+2. Models answer independently, then debate or critique.
+3. A fixed organizer model synthesizes the result.
+4. You inspect the transcript, not just the final paragraph.
+
+Two modes, chosen before the chat starts and never mixed:
+
+| Mode | What you get |
+|------|----------------|
+| **Regular** | Free-form debate under real model names, then a short council conclusion |
+| **Auditable** | Independent round-zero answers, structured critiques with short peer labels (less brand bias), then a brief where every claim must cite real turn IDs |
+
+Guests can try Regular.
+Signed-in users unlock Auditable, persistence, tools, compaction, and sharing.
+
+---
+
+## Architecture
+
+```text
+Browser (React)
+  → Fastify API
+  → Auth + guest quota
+  → MemoryStore (guest) or PostgreSQL / Prisma (signed-in)
+  → DiscussionOrchestrator
+  → Mesh gateway
+       → Compare API (round-zero fan-out)
+       → Chat Completions (later rounds, organizer, tools)
+       → optional Tavily internet_search
+  → SSE stream back to the thread
+```
+
+**Stack:** React 19 + Vite frontend, Fastify 5 backend, Zod contracts in `shared/`, Mesh Node SDK for inference, Tavily for search, PostgreSQL for signed-in chats.
+
+**Inference path:**
+
+- Round zero fans out through Mesh Compare (`skip_comparison: true`) so models answer in parallel without seeing each other.
+- Later rounds and the organizer use Mesh Chat Completions.
+- Regular stays plain markdown.
+- Auditable uses structured JSON turns and a provenance-checked organizer brief.
+- Mesh keys never reach the browser.
+
+**Production** deploys the built SPA and Fastify API as separate services.
+**Dev** runs Vite on `:5173` and Fastify on `:3000`; the browser calls the API URL from `VITE_API_BASE_URL`.
+
+---
+
+## Modes: Regular vs Auditable
+
+### Regular chat
+
+Models see prior turns under their real names and reply in natural prose.
+The organizer writes a short wrap-up in plain language.
+Best for exploring a question quickly and watching disagreement play out.
+
+### Auditable chat
+
+Built for inspection, not vibes.
+
+- Round zero: every model answers alone.
+- Later rounds: structured critiques; peers appear under short labels so brand prestige matters less.
+- Organizer may not invent new reasoning.
+- Each brief item must cite real turn IDs.
+- Backend rejects unsupported organizer claims and surfaces invalid items separately.
+- Citation buttons jump to the exact source turn in the transcript.
+
+Auditable requires login.
+Guests see a lock on the tab and stay on Regular.
+
+---
 
 ## Features
 
-- React and Vite frontend with setup, live room, transcript, and brief views.
-- Fastify backend with a single visible Mesh gateway.
-- Mesh Compare API for independent round-zero fan-out.
-- Mode-aware Mesh Chat Completions for free-form debates or structured critiques and synthesis.
-- Optional Internet search through Tavily when enabled from the Tools picker.
-- Token-level Server-Sent Events for Regular responses, Compare fan-out, and summaries, with reconnect recovery.
-- Session-only in-memory chats that are discarded on page refresh or server restart until login is available.
-- Persistent Stop behavior that retains user messages, completed turns, and visible partial Regular responses.
-- Partial model failures, prompt size caps, model caps, round caps, and rate limits.
+### Multi-model council
 
-## Mesh Call Paths
+- Curated catalog across OpenAI, Anthropic, Google, xAI, Amazon, Mistral, DeepSeek, and NVIDIA.
+- Pick 2–5 participants and 1–5 rounds from the composer.
+- Live Mesh-hit estimate so you know how many calls a run will cost.
+- Partial model failures do not kill the whole room.
+- Models can refrain; if everyone refrains, the debate ends early.
+- Stop keeps the user message, finished turns, and any visible partial Regular stream.
 
-All inference routes through `server/src/services/mesh-client.js`.
-Round zero streams `client.compare.create()` with `skip_comparison: true`.
-Later rounds and the organizer stream `client.chat.completions.create()`.
-Regular uses plain text throughout.
-Auditable uses JSON turn payloads and a structured organizer response.
-No Mesh key is ever sent to the browser.
+### Internet access tools
 
-## Local Setup
+- Optional **Internet access** toggle in the Tools menu.
+- Server-side `internet_search` via Tavily (bounded searches per completion).
+- Signed-in only; guests are prompted to log in.
+- Thread shows research activity while models search.
+- Search results are evidence for models, not verified truth labels.
 
-Use Node 22.
-The repo includes `.node-version` for compatible runtimes.
+### Context compaction
 
-```bash
-npm install
-cp .env.example .env
-```
+- Context window meter in the composer (limit / auto-compact / hard reject thresholds).
+- Signed-in chats can compact older exchanges into rolling conversation memory.
+- Manual **Compact now**, plus auto-compact after exchanges when usage climbs.
+- Recent turns stay raw; older history becomes a summary boundary the council still sees.
 
-Set `MESHAPI_API_KEY` in `.env`.
-Set `TAVILY_API_KEY` to enable Internet search for a discussion.
-For no-cost local UI testing, run with fake Mesh:
+### Shareable chat links
 
-```bash
-MESH_FAKE=true npm run dev
-```
+- Owners create a public link from a saved chat.
+- Snapshot is frozen: new private messages stay private until you update the shared copy.
+- Public page is read-only (`/share/:token`), no composer, noindex.
+- Revoke sharing anytime; revoked links show as unavailable.
+- Token stored hashed; payload encrypted at rest.
 
-For real Mesh calls:
+### Beautiful, focused UI
 
-```bash
-npm run dev
-```
+- Clean council thread: user question, per-round model columns, stage markers, markdown bubbles.
+- Dark and light themes.
+- Composer with model picker, rounds, tools, context ring, and Stop.
+- Collapsible rounds and scroll-to-bottom when you leave the live edge.
+- Signed-in sidebar: history, rename, delete, share, new chat.
+- Optional +context note injected into every run for that mode.
+- Empty states that state the product promise: *"Ask once. Watch models debate."* / *"Ask once. Inspect every claim."*
 
-Open `http://localhost:5173`.
+### Guest vs signed-in access
 
-## Google Login and Saved Chats
+| Capability | Guest | Signed in |
+|------------|-------|-----------|
+| Regular mode | Yes | Yes |
+| Auditable mode | No | Yes |
+| Internet tools | No | Yes |
+| Saved chats | Session memory only | PostgreSQL |
+| Compaction | Login gate | Yes |
+| Share links | No | Yes |
+| Mesh hits | Lifetime IP-based quota | No guest quota |
 
-The app is fully usable as a guest: guest chats live only in the current page and disappear on refresh. Google login is optional; when it is configured, signed-in users can restore their saved Regular and Auditable conversations.
+Google OAuth is optional.
+Without it, the app stays guest-only and still runs Regular debates.
 
-Create a Google OAuth **Web application** client and add these authorized redirect URIs:
+---
 
-```text
-http://localhost:3000/api/auth/google/callback
-https://<app-host>/api/auth/google/callback
-```
+## What you will not find here
 
-Then configure the server:
+- Confidence scores that pretend agreement equals truth.
+- Mesh keys or OAuth tokens in the browser.
+- Mixing Regular and Auditable inside one conversation.
 
-```bash
-APP_ORIGIN=http://localhost:5173
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-GOOGLE_OAUTH_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
-SESSION_SECRET=<long-random-secret>
-AUTH_SESSION_DAYS=30
-```
+Consensus is a signal to inspect, not a verdict to trust.
 
-Google uses the `openid`, `email`, and `profile` scopes. The server stores only a hashed, opaque session token; Google access and refresh tokens are never saved. With the Google variables unset, the server continues to run in guest-only mode and reports that login is unavailable.
+---
 
-Anonymous Regular-mode requests use a lifetime logical Mesh-hit allowance keyed by a one-way HMAC of the client IP. Configure a separate secret for this identity hash; never reuse or expose it to the browser:
+## Docs map
 
-```bash
-GUEST_MESH_HIT_LIMIT=50
-GUEST_IP_HASH_SECRET=<independent-long-random-secret>
-CLIENT_IP_SOURCE=socket
-```
-
-Use `CLIENT_IP_SOURCE=railway` in Railway production. In that mode the server accepts only Railway's validated `X-Real-IP` value and ignores `X-Forwarded-For`. Local and test environments use the connection socket address. Rotating `GUEST_IP_HASH_SECRET` resets anonymous quota identities.
-
-The backend exposes the access and history primitives used by the upcoming login-gated UI:
-
-- `GET /api/access` returns allowed modes, tools, and remaining guest Mesh hits.
-- `POST /api/conversations/start` creates a chat and its first exchange together.
-- `GET /api/conversations` lists the signed-in user's non-empty chats with cursor pagination.
-- `DELETE /api/conversations/:id` removes one owned saved chat.
-
-Anonymous requests may start only Regular discussions without Internet search. Auditable or Internet-enabled requests return `LOGIN_REQUIRED`; exhausted guest allowance returns `GUEST_MESH_QUOTA_EXCEEDED`. Signed-in users bypass the guest allowance.
-
-## PostgreSQL Support
-
-Signed-in chat persistence requires PostgreSQL. Guests never write chat records to PostgreSQL.
-
-Configure these URLs for signed-in chat persistence:
-
-```bash
-DATABASE_URL=postgresql://...pooler...:6543/postgres?pgbouncer=true
-DIRECT_URL=postgresql://...pooler...:5432/postgres
-```
-
-`DATABASE_URL` is the transaction pooler for runtime queries.
-`DIRECT_URL` is the session pooler for Prisma migrations.
-
-```bash
-npm run db:generate
-npm run db:migrate
-```
-
-On Render, use the start command:
-
-```bash
-npm start
-```
-
-## Tests
-
-```bash
-npm test
-npm run build
-npm run test:e2e
-```
-
-Run an opt-in paid Mesh smoke test:
-
-```bash
-LIVE_MESH_SMOKE=true npm run smoke:mesh
-```
-
-## Mesh Compare Diagnostic Mode
-
-Use this mode only to reproduce and document the Mesh Compare billing discrepancy.
-It routes initial turns, later turns, and organizer completions through `POST /v1/chat/compare`.
-The responses are real model responses and Mesh may still bill every underlying model call.
-Internet access remains available for signed-in users.
-Because Compare does not support the chat tool-call contract, the server fetches bounded search results and supplies them to each Compare completion as evidence context.
-Auditable responses rely on prompt-enforced JSON because Compare does not expose the normal structured-output contract used by Chat Completions.
-Do not combine this mode with `MESH_FAKE=true`.
-
-```bash
-npm run dev:demo
-```
-
-For a production build, use either `npm run start:demo` or `npm start -- --demo`.
-Normal `npm run dev` and `npm start` continue using Chat Completions after round zero.
-
-Run the bounded live reproduction separately:
-
-```bash
-npm run test:mesh-compare-rounds
-```
-
-## Railway Deploy
-
-Create a Railway project.
-Add these variables:
-
-```bash
-MESHAPI_API_KEY=rsk_your_key_here
-TAVILY_API_KEY=tvly_your_key_here
-NODE_ENV=production
-ORGANIZER_MODEL=anthropic/claude-haiku-4.5
-```
-
-Railway uses `railway.json`.
-The production server serves the built Vite app and Fastify API from one origin.
-
-## Demo Script
-
-1. Start a room with the seeded hackathon MVP question.
-2. Point out the Mesh badge and estimated call count.
-3. In Regular, show the free-form debate and its short final wrap-up.
-4. In Auditable, show round zero independent positions and critique turns.
-5. Open the final brief and click citations to jump to exact source turns.
-6. Explain that consensus is not treated as truth, because unsupported organizer claims are rejected.
-
-## Limitations
-
-Internet search is optional and requires a server-side Tavily API key.
-It labels model claims as assertions, not verified facts.
-It does not perform web research or document RAG yet.
-It intentionally avoids confidence scores because agreement can hide lost evidence.
-# AI-RoundTable
+| Doc | Purpose |
+|-----|---------|
+| [`README.md`](README.md) | Product intent, architecture, features |
+| [`setup.md`](setup.md) | Install, env, auth, DB, deploy, tests |
+| [`AGENT.README.md`](AGENT.README.md) | Repo map and engineering invariants for agents |

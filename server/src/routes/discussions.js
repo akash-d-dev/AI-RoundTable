@@ -330,6 +330,35 @@ export async function discussionRoutes(app, {
     return result;
   });
 
+  app.post("/discussions/:id/turns/:turnId/retry", async (request, reply) => {
+    const owned = await ownedDiscussion(request, reply);
+    if (!owned) return { error: "Discussion not found" };
+    const turn = await owned.store.getTurn(request.params.turnId);
+    if (!turn || turn.discussionId !== owned.discussion.id) {
+      reply.code(404);
+      return { error: "Model response not found", code: "TURN_NOT_FOUND" };
+    }
+    if (!owned.discussion.conversationId || owned.discussion.status !== "completed" || turn.status !== "failed") {
+      reply.code(409);
+      return { error: "Only failed responses from completed discussions can be retried.", code: "TURN_NOT_RETRYABLE" };
+    }
+    const admission = await admitRun(request, reply, {
+      mode: owned.discussion.mode,
+      tools: owned.discussion.tools,
+      models: [turn.model],
+      rounds: 0,
+    });
+    if (!admission.ok) return admission.body;
+    try {
+      const conversation = await owned.orchestrator.retryTurn(owned.discussion.id, turn.id);
+      return { conversation, quota: publicQuota(admission.reservation) };
+    } catch (error) {
+      if (!error.statusCode) throw error;
+      reply.code(error.statusCode);
+      return { error: error.message, code: error.code };
+    }
+  });
+
   app.post("/conversations/:id/compact", async (request, reply) => {
     if (!request.auth) return loginRequired(reply);
     const owned = await ownedConversation(request, reply);

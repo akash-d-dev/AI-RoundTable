@@ -155,7 +155,7 @@ Guest IP handling:
 3. The server validates OAuth state, exchanges the code, and fetches the verified profile.
 4. The server upserts the user and creates an opaque random session token.
 5. Only the token HMAC digest is stored in `AuthSession`.
-6. The raw token is sent as an HttpOnly, SameSite=Lax cookie; production also uses Secure.
+6. The raw token is sent as an HttpOnly cookie: SameSite=Lax locally, SameSite=None with Secure in production.
 7. The popup posts the normalized user to the opener and closes.
 8. Every later API request resolves the cookie to an owner-scoped user.
 9. Logout deletes the database session and clears the cookie.
@@ -254,6 +254,7 @@ MESH_COMPARE_DEMO
 MESH_FAKE
 ORGANIZER_MODEL
 TAVILY_API_KEY
+VITE_API_BASE_URL
 DATABASE_URL
 DIRECT_URL
 APP_ORIGIN
@@ -286,7 +287,7 @@ cp .env.example .env
 MESH_FAKE=true npm run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` to Fastify on port 3000.
+Open `http://localhost:5173`. Vite and Fastify run as separate services; the frontend calls `VITE_API_BASE_URL`.
 
 Useful commands:
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { ModelBubble, StageMarker, UserBubble } from "./MessageBubble.jsx";
 import { SummaryBlock } from "./SummaryBlock.jsx";
 import { shortModelName } from "./model-labels.js";
@@ -18,19 +18,8 @@ const EMPTY_STATE = {
   },
 };
 
-export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, researchActivity = {}, collapseState, onToggleRound, isLoading = false, autoScroll = true }) {
-  const bottomRef = useRef(null);
+export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, researchActivity = {}, retryingTurnIds = new Set(), onRetryTurn, collapseState, onToggleRound, isLoading = false }) {
   const exchanges = conversation?.exchanges ?? [];
-  const liveSize = Object.values(liveTurns).reduce(
-    (count, turns) => count + Object.values(turns).reduce((total, turn) => total + 1 + (turn.content?.length ?? 0), 0),
-    0,
-  ) + Object.values(liveBriefs).reduce((count, brief) => count + (brief.content?.length ?? 0), 0);
-  const itemCount = exchanges.reduce((count, exchange) => count + exchange.turns.length + Number(Boolean(exchange.brief)), 0) + liveSize;
-
-  useEffect(() => {
-    if (!autoScroll) return;
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [autoScroll, itemCount, exchanges.length]);
 
   if (isLoading) {
     return (
@@ -69,16 +58,17 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, re
           liveTurns={Object.values(liveTurns[exchange.discussion.id] ?? {})}
           liveBrief={liveBriefs[exchange.discussion.id] ?? null}
           research={researchActivity[exchange.discussion.id] ?? null}
+          retryingTurnIds={retryingTurnIds}
+          onRetryTurn={onRetryTurn}
           collapsedRounds={collapseState?.collapsedRounds ?? {}}
           onToggleRound={onToggleRound}
         />
       ))}
-      <div ref={bottomRef} />
     </section>
   );
 }
 
-function ExchangeThread({ exchange, mode, liveTurns, liveBrief, research, collapsedRounds, onToggleRound }) {
+function ExchangeThread({ exchange, mode, liveTurns, liveBrief, research, retryingTurnIds, onRetryTurn, collapsedRounds, onToggleRound }) {
   const { brief, discussion, turns } = exchange;
   const visibleTurns = useMemo(() => mergeTurns(turns, liveTurns), [turns, liveTurns]);
   const rounds = useMemo(() => buildRoundGroups(visibleTurns, mode), [visibleTurns, mode]);
@@ -117,7 +107,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, research, collap
                       {columns.map(({ key }) => {
                         const turn = turnByModel.get(key);
                         return turn ? (
-                          <ModelBubble key={`${roundKey}-${key}`} turn={turn} mode={mode} />
+                          <ModelBubble
+                            key={`${roundKey}-${key}`}
+                            turn={turn}
+                            mode={mode}
+                            onRetry={discussion.status === "completed" && turn.status === "failed" ? onRetryTurn : undefined}
+                            isRetrying={retryingTurnIds.has(turn.id)}
+                          />
                         ) : (
                           <div
                             key={`${roundKey}-${key}`}
@@ -160,7 +156,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, research, collap
       ) : null}
       {liveBrief && mode === "auditable" ? (
         <div className="mx-[5%] rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-3 text-sm font-semibold text-tertiary">
-          Building auditable summary...
+          {liveBrief.status === "retrying" ? "Retrying auditable summary..." : "Building auditable summary..."}
         </div>
       ) : null}
       {/* Final summary inset from sidebar / right edge so it doesn't pack edge-to-edge. */}

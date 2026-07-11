@@ -35,7 +35,7 @@ export function StageMarker({ label, collapsed = false, onToggle }) {
   );
 }
 
-export function ModelBubble({ turn, mode }) {
+export function ModelBubble({ turn, mode, onRetry, isRetrying = false }) {
   const payload = turn.payload ?? {};
   const refrained = Boolean(payload.refrained);
   const isStreaming = turn.status === "streaming";
@@ -85,9 +85,19 @@ export function ModelBubble({ turn, mode }) {
 
       <div className="model-bubble-scroll min-h-0 flex-1 overflow-y-auto pr-1">
         {turn.error ? (
-          <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
-            An error occurred while generating this model response.
-          </p>
+          <div className="rounded-xl bg-red-50 px-2 py-2 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
+            <p>An error occurred while generating this model response.</p>
+            {onRetry ? (
+              <button
+                type="button"
+                className="focus-ring mt-2 rounded-lg border border-red-200 bg-surface px-2.5 py-1 font-bold text-red-700 hover:bg-red-100 disabled:cursor-wait disabled:opacity-60 dark:border-red-800 dark:text-red-200 dark:hover:bg-red-950"
+                onClick={() => onRetry(turn)}
+                disabled={isRetrying}
+              >
+                {isRetrying ? "Retrying..." : "Retry response"}
+              </button>
+            ) : null}
+          </div>
         ) : missingAuditablePayload ? (
           <p className="rounded-xl bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" role="status">
             This model response could not be structured.

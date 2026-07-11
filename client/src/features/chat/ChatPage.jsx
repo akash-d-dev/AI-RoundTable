@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { estimateMeshCalls, filterSupportedParticipantModels } from "../../../../shared/contracts.js";
 import {
   ApiError,
+  apiUrl,
   cancelDiscussion,
   compactConversation as requestContextCompaction,
   createExchange,
@@ -15,6 +16,7 @@ import {
   logout,
   openDiscussionEvents,
   renameConversation,
+  retryDiscussionTurn,
   saveUserContext,
   startConversation,
 } from "../../lib/api.js";
@@ -30,6 +32,7 @@ import {
 } from "./conversation-tool-preferences.js";
 import { ConversationSidebar } from "./ConversationSidebar.jsx";
 import { createToolAccessState, INTERNET_ACCESS, toggleToolAccess } from "./tool-access-state.js";
+import { ScrollToBottomButton } from "./ScrollToBottomButton.jsx";
 import { Thread } from "./Thread.jsx";
 import { TopSettingsBar } from "./TopSettingsBar.jsx";
 import { useTheme } from "../theme/useTheme.js";
@@ -58,6 +61,8 @@ export function ChatPage() {
   const [contextSaveState, setContextSaveState] = useState(createContextSaveState);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [isCompactingContext, setIsCompactingContext] = useState(false);
+  const [retryingTurnIds, setRetryingTurnIds] = useState(() => new Set());
+  const chatMainRef = useRef(null);
   const loginCleanupRef = useRef(null);
   const pendingLoginIntentRef = useRef(null);
   const contextSaveTimersRef = useRef(createContextSaveState());
@@ -89,7 +94,10 @@ export function ChatPage() {
   const activeDiscussion = [...(conversation?.exchanges ?? [])]
     .reverse()
     .find((exchange) => ["queued", "running"].includes(exchange.discussion.status))?.discussion;
-  const isLocked = isSubmitting || isLoading || isCompactingContext || Boolean(activeDiscussion);
+  const isRetryingCurrentConversation = (conversation?.exchanges ?? []).some((exchange) =>
+    exchange.turns.some((turn) => retryingTurnIds.has(turn.id)),
+  );
+  const isLocked = isSubmitting || isLoading || isCompactingContext || Boolean(activeDiscussion) || isRetryingCurrentConversation;
   const canCancel = Boolean(activeDiscussion);
   const requiredHits = estimateMeshCalls(supportedSelectedModels.length, rounds);
   const isGuest = access.status !== "loading" && !access.authenticated;
@@ -412,7 +420,7 @@ export function ChatPage() {
     window.addEventListener("message", handleMessage);
     closeAuthChannel = subscribeToAuthChannel(handleChannelMessage);
     closeAuthStorage = subscribeToAuthStorage(handleChannelMessage);
-    popup = window.open("/api/auth/google", "ai-council-google-login", popupFeatures());
+    popup = window.open(apiUrl("/api/auth/google"), "ai-council-google-login", popupFeatures());
     if (!popup) {
       pendingLoginIntentRef.current = null;
       cleanup();
@@ -615,6 +623,32 @@ export function ChatPage() {
     }
   }
 
+  async function retryFailedTurn(turn) {
+    const exchange = conversation?.exchanges?.find((row) => row.turns.some((candidate) => candidate.id === turn.id));
+    if (!exchange || retryingTurnIds.has(turn.id)) return;
+    const targetMode = mode;
+    const expectedConversationId = conversationId;
+    setRetryingTurnIds((current) => new Set(current).add(turn.id));
+    patchWorkspace(targetMode, { error: "", errorCode: "" });
+    try {
+      const result = await retryDiscussionTurn(exchange.discussion.id, turn.id);
+      if (result.quota) setAccess((current) => ({ ...current, quota: result.quota }));
+      applyConversationSnapshot(targetMode, result.conversation, expectedConversationId);
+      if (auth.user) loadHistoryPage(targetMode);
+    } catch (err) {
+      if (err.code === "GUEST_MESH_QUOTA_EXCEEDED") {
+        setAccess((current) => ({ ...current, quota: quotaFromError(err, current.quota) }));
+      }
+      patchWorkspace(targetMode, { error: runErrorMessage(err), errorCode: err.code ?? "" });
+    } finally {
+      setRetryingTurnIds((current) => {
+        const next = new Set(current);
+        next.delete(turn.id);
+        return next;
+      });
+    }
+  }
+
   function newChat() {
     resetChat(mode);
     dispatch({ type: "drawer/set", open: false });
@@ -775,53 +809,58 @@ export function ChatPage() {
           />
         ) : null}
 
-        <div className="chat-main flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-canvas">
-          <Thread
-            conversation={conversation}
-            mode={mode}
-            liveTurns={workspace.liveTurns}
-            liveBriefs={workspace.liveBriefs}
-            researchActivity={workspace.researchActivity}
-            isLoading={isLoading}
-            collapseState={collapseState}
-            onToggleRound={(roundKey) => patchWorkspace(mode, {
-              collapseState: toggleRoundState(collapseState, roundKey),
-            })}
-          />
+        <div className="chat-pane relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={chatMainRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-canvas">
+            <Thread
+              conversation={conversation}
+              mode={mode}
+              liveTurns={workspace.liveTurns}
+              liveBriefs={workspace.liveBriefs}
+              researchActivity={workspace.researchActivity}
+              retryingTurnIds={retryingTurnIds}
+              onRetryTurn={retryFailedTurn}
+              isLoading={isLoading}
+              collapseState={collapseState}
+              onToggleRound={(roundKey) => patchWorkspace(mode, {
+                collapseState: toggleRoundState(collapseState, roundKey),
+              })}
+            />
 
-          <Composer
-            value={input}
-            onChange={(nextInput) => patchWorkspace(mode, {
-              input: nextInput,
-              ...(errorCode ? { error: "", errorCode: "" } : {}),
-            })}
-            onSubmit={submit}
-            onCancel={cancel}
-            isLocked={isLocked}
-            models={models}
-            selectedModels={supportedSelectedModels}
-            onToggleModel={toggleModel}
-            rounds={rounds}
-            onRoundsChange={(nextRounds) => patchWorkspace(mode, { rounds: nextRounds, error: "", errorCode: "" })}
-            isSendDisabled={access.status === "loading" || quotaBlocked}
-            canCancel={canCancel}
-            error={composerError}
-            errorAction={showLoginAction ? { label: "Log in", onClick: () => startLogin() } : null}
-            areRoundsCollapsed={areRoundsCollapsed}
-            onToggleRounds={() => patchWorkspace(mode, {
-              collapseState: normalizeCollapseState(toggleAllRoundsState(collapseState, roundKeys)),
-            })}
-            internetAllowed={internetAllowed}
-            internetEnabled={Boolean(internetAllowed && toolAccess[INTERNET_ACCESS])}
-            internetUnavailableReason=""
-            onRequestInternetLogin={() => startLogin({ type: "internet", mode })}
-            onToggleInternet={toggleInternet}
-            contextUsage={conversation?.conversation?.contextUsage}
-            isAuthenticated={Boolean(auth.user)}
-            isCompactingContext={isCompactingContext}
-            onCompactContext={compactSelectedConversation}
-            onRequestContextLogin={() => startLogin()}
-          />
+            <Composer
+              value={input}
+              onChange={(nextInput) => patchWorkspace(mode, {
+                input: nextInput,
+                ...(errorCode ? { error: "", errorCode: "" } : {}),
+              })}
+              onSubmit={submit}
+              onCancel={cancel}
+              isLocked={isLocked}
+              models={models}
+              selectedModels={supportedSelectedModels}
+              onToggleModel={toggleModel}
+              rounds={rounds}
+              onRoundsChange={(nextRounds) => patchWorkspace(mode, { rounds: nextRounds, error: "", errorCode: "" })}
+              isSendDisabled={access.status === "loading" || quotaBlocked}
+              canCancel={canCancel}
+              error={composerError}
+              errorAction={showLoginAction ? { label: "Log in", onClick: () => startLogin() } : null}
+              areRoundsCollapsed={areRoundsCollapsed}
+              onToggleRounds={() => patchWorkspace(mode, {
+                collapseState: normalizeCollapseState(toggleAllRoundsState(collapseState, roundKeys)),
+              })}
+              internetAllowed={internetAllowed}
+              internetEnabled={Boolean(internetAllowed && toolAccess[INTERNET_ACCESS])}
+              internetUnavailableReason=""
+              onRequestInternetLogin={() => startLogin({ type: "internet", mode })}
+              onToggleInternet={toggleInternet}
+              contextUsage={conversation?.conversation?.contextUsage}
+              isAuthenticated={Boolean(auth.user)}
+              isCompactingContext={isCompactingContext}
+              onCompactContext={compactSelectedConversation}
+              onRequestContextLogin={() => startLogin()}
+            />
+          </div>
+          <ScrollToBottomButton scrollRef={chatMainRef} />
         </div>
       </div>
     </main>

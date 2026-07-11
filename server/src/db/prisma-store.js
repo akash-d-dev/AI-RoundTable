@@ -528,6 +528,26 @@ export class PrismaStore {
     return toTurn(row);
   }
 
+  async getTurn(id) {
+    const row = await this.prisma.turn.findUnique({ where: { id } });
+    return row ? toTurn(row) : null;
+  }
+
+  async updateTurn(id, patch) {
+    const row = await this.prisma.turn.update({
+      where: { id },
+      data: {
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.content !== undefined ? { content: patch.content } : {}),
+        ...(patch.payload !== undefined ? { payload: patch.payload } : {}),
+        ...(patch.latencyMs !== undefined ? { latencyMs: patch.latencyMs } : {}),
+        ...(patch.error !== undefined ? { error: patch.error } : {}),
+        ...(patch.createdAt !== undefined ? { createdAt: new Date(patch.createdAt) } : {}),
+      },
+    });
+    return toTurn(row);
+  }
+
   async listTurns(discussionId) {
     const rows = await this.prisma.turn.findMany({
       where: { discussionId },

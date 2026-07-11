@@ -1,10 +1,7 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import fastify, { LogController } from "fastify";
-import staticPlugin from "@fastify/static";
 import { ZodError } from "zod";
 import { config } from "./config.js";
 import { accessRoutes } from "./routes/access.js";
@@ -13,8 +10,6 @@ import { conversationShareRoutes } from "./routes/conversation-shares.js";
 import { discussionRoutes } from "./routes/discussions.js";
 import { userContextRoutes } from "./routes/user-context.js";
 import { AuthService } from "./services/auth.js";
-
-const rootDir = fileURLToPath(new URL("../../", import.meta.url));
 
 export async function buildApp({
   store,
@@ -46,9 +41,7 @@ export async function buildApp({
         : false,
   });
 
-  if (config.env !== "production") {
-    await app.register(cors, { origin: true, credentials: true });
-  }
+  await app.register(cors, { origin: true, credentials: true });
 
   await app.register(rateLimit, {
     max: config.rateLimitMax,
@@ -105,36 +98,9 @@ export async function buildApp({
     { prefix: "/api" },
   );
 
-  if (config.env === "production") {
-    app.addHook("onSend", async (request, reply, payload) => {
-      if (request.raw.url?.startsWith("/share/")) {
-        reply
-          .header("Cache-Control", "private, no-store")
-          .header("Referrer-Policy", "no-referrer")
-          .header("X-Robots-Tag", "noindex, nofollow");
-      }
-      return payload;
-    });
-
-    app.register(staticPlugin, {
-      root: path.join(rootDir, "dist/client"),
-      prefix: "/",
-    });
-
-    app.get("/share/:token", (request, reply) => reply
-      .header("Cache-Control", "private, no-store")
-      .header("Referrer-Policy", "no-referrer")
-      .header("X-Robots-Tag", "noindex, nofollow")
-      .sendFile("index.html"));
-
-    app.setNotFoundHandler((request, reply) => {
-      if (request.raw.url?.startsWith("/api/")) {
-        reply.code(404).send({ error: "Not found" });
-        return;
-      }
-      reply.sendFile("index.html");
-    });
-  }
+  app.setNotFoundHandler((_request, reply) => {
+    reply.code(404).send({ error: "Not found" });
+  });
 
   return app;
 }

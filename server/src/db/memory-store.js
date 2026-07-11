@@ -226,6 +226,25 @@ export class MemoryStore {
     return turn;
   }
 
+  async getTurn(id) {
+    for (const rows of this.turns.values()) {
+      const turn = rows.find((row) => row.id === id);
+      if (turn) return { ...turn };
+    }
+    return null;
+  }
+
+  async updateTurn(id, patch) {
+    for (const [discussionId, rows] of this.turns.entries()) {
+      const index = rows.findIndex((row) => row.id === id);
+      if (index < 0) continue;
+      rows[index] = { ...rows[index], ...patch };
+      this.turns.set(discussionId, rows);
+      return { ...rows[index] };
+    }
+    return null;
+  }
+
   async listTurns(discussionId) {
     return [...(this.turns.get(discussionId) ?? [])].sort((a, b) => {
       if (a.round !== b.round) return a.round - b.round;

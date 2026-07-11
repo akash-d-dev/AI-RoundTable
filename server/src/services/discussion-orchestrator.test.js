@@ -562,6 +562,55 @@ describe("DiscussionOrchestrator refrain flow", () => {
     });
     expect(snapshot.brief.payload.outcome).toBe("Summary after participant timeout.");
   });
+
+  it("retries one failed turn in place and regenerates the final summary", async () => {
+    const store = new MemoryStore();
+    let failedOnce = false;
+    let summaryCount = 0;
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
+      streamText: vi.fn(async ({ model, messages, onDelta }) => {
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) {
+          summaryCount += 1;
+          const summary = summaryCount === 1 ? "Initial summary." : "Updated summary with retried response.";
+          await onDelta?.(summary);
+          return summary;
+        }
+        if (model === MODELS[1] && !failedOnce) {
+          failedOnce = true;
+          throw new Error("temporary provider failure");
+        }
+        const content = `Recovered response from ${model}`;
+        await onDelta?.(content);
+        return content;
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+    const createdConversation = await orchestrator.createConversation({ mode: "regular", context: "", userId: "user-1" });
+    const discussion = await orchestrator.createExchange({
+      conversationId: createdConversation.id,
+      question: "Can a failed response be recovered?",
+      context: "",
+      models: MODELS,
+      rounds: 1,
+      tools: { internet: false },
+    });
+    const initial = await waitForTerminalSnapshot(store, discussion.id);
+    const failedTurn = initial.turns.find((turn) => turn.status === "failed");
+
+    const conversation = await orchestrator.retryTurn(discussion.id, failedTurn.id);
+    const retriedExchange = conversation.exchanges.find((exchange) => exchange.discussion.id === discussion.id);
+
+    expect(retriedExchange.discussion.status).toBe("completed");
+    expect(retriedExchange.turns).toHaveLength(initial.turns.length);
+    expect(retriedExchange.turns.find((turn) => turn.id === failedTurn.id)).toMatchObject({
+      status: "completed",
+      error: null,
+      content: expect.stringContaining("Recovered response"),
+    });
+    expect(retriedExchange.brief.payload.outcome).toBe("Updated summary with retried response.");
+    expect(summaryCount).toBe(2);
+  });
 });
 
 describe("DiscussionOrchestrator round barriers", () => {

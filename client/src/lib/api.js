@@ -1,25 +1,38 @@
+const API_BASE = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+export function apiUrl(path) {
+  return `${API_BASE}${path}`;
+}
+
+function apiFetch(path, options = {}) {
+  return fetch(apiUrl(path), {
+    ...options,
+    credentials: "include",
+  });
+}
+
 export async function getModels() {
-  const response = await fetch("/api/models");
+  const response = await apiFetch("/api/models");
   return readJson(response);
 }
 
 export async function getCurrentUser() {
-  const response = await fetch("/api/auth/me");
+  const response = await apiFetch("/api/auth/me");
   return readJson(response);
 }
 
 export async function getAccess() {
-  const response = await fetch("/api/access");
+  const response = await apiFetch("/api/access");
   return readJson(response);
 }
 
 export async function getUserContext() {
-  const response = await fetch("/api/user/context");
+  const response = await apiFetch("/api/user/context");
   return readJson(response);
 }
 
 export async function saveUserContext(payload) {
-  const response = await fetch("/api/user/context", {
+  const response = await apiFetch("/api/user/context", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -28,14 +41,14 @@ export async function saveUserContext(payload) {
 }
 
 export async function logout() {
-  const response = await fetch("/api/auth/logout", {
+  const response = await apiFetch("/api/auth/logout", {
     method: "POST",
   });
   return readJson(response);
 }
 
 export async function createDiscussion(payload) {
-  const response = await fetch("/api/discussions", {
+  const response = await apiFetch("/api/discussions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -44,7 +57,7 @@ export async function createDiscussion(payload) {
 }
 
 export async function createConversation(payload) {
-  const response = await fetch("/api/conversations", {
+  const response = await apiFetch("/api/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -53,7 +66,7 @@ export async function createConversation(payload) {
 }
 
 export async function createExchange(conversationId, payload) {
-  const response = await fetch(`/api/conversations/${conversationId}/exchanges`, {
+  const response = await apiFetch(`/api/conversations/${conversationId}/exchanges`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -62,7 +75,7 @@ export async function createExchange(conversationId, payload) {
 }
 
 export async function startConversation(payload) {
-  const response = await fetch("/api/conversations/start", {
+  const response = await apiFetch("/api/conversations/start", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -75,19 +88,19 @@ export async function listConversations({ mode, cursor, limit = 20 } = {}) {
   if (mode) params.set("mode", mode);
   if (cursor) params.set("cursor", cursor);
   params.set("limit", String(limit));
-  const response = await fetch(`/api/conversations?${params.toString()}`);
+  const response = await apiFetch(`/api/conversations?${params.toString()}`);
   return readJson(response);
 }
 
 export async function deleteConversation(id) {
-  const response = await fetch(`/api/conversations/${id}`, {
+  const response = await apiFetch(`/api/conversations/${id}`, {
     method: "DELETE",
   });
   return readJson(response);
 }
 
 export async function renameConversation(id, title) {
-  const response = await fetch(`/api/conversations/${id}`, {
+  const response = await apiFetch(`/api/conversations/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title }),
@@ -96,60 +109,65 @@ export async function renameConversation(id, title) {
 }
 
 export async function getConversation(id) {
-  const response = await fetch(`/api/conversations/${id}`);
+  const response = await apiFetch(`/api/conversations/${id}`);
   return readJson(response);
 }
 
 export async function getConversationShare(id) {
-  const response = await fetch(`/api/conversations/${id}/share`);
+  const response = await apiFetch(`/api/conversations/${id}/share`);
   return readJson(response);
 }
 
 export async function createConversationShare(id) {
-  const response = await fetch(`/api/conversations/${id}/share`, { method: "POST" });
+  const response = await apiFetch(`/api/conversations/${id}/share`, { method: "POST" });
   return readJson(response);
 }
 
 export async function refreshConversationShare(id) {
-  const response = await fetch(`/api/conversations/${id}/share`, { method: "PUT" });
+  const response = await apiFetch(`/api/conversations/${id}/share`, { method: "PUT" });
   return readJson(response);
 }
 
 export async function revokeConversationShare(id) {
-  const response = await fetch(`/api/conversations/${id}/share`, { method: "DELETE" });
+  const response = await apiFetch(`/api/conversations/${id}/share`, { method: "DELETE" });
   return readJson(response);
 }
 
 export async function getSharedConversation(token) {
-  const response = await fetch(`/api/shared-conversations/${encodeURIComponent(token)}`);
+  const response = await apiFetch(`/api/shared-conversations/${encodeURIComponent(token)}`);
   return readJson(response);
 }
 
 export async function compactConversation(id) {
-  const response = await fetch(`/api/conversations/${id}/compact`, { method: "POST" });
+  const response = await apiFetch(`/api/conversations/${id}/compact`, { method: "POST" });
   return readJson(response);
 }
 
 export async function getActiveConversation(mode) {
-  const response = await fetch(`/api/conversations/active/${mode}`);
+  const response = await apiFetch(`/api/conversations/active/${mode}`);
   if (response.status === 404) return null;
   return readJson(response);
 }
 
 export async function getDiscussion(id) {
-  const response = await fetch(`/api/discussions/${id}`);
+  const response = await apiFetch(`/api/discussions/${id}`);
   return readJson(response);
 }
 
 export async function cancelDiscussion(id) {
-  const response = await fetch(`/api/discussions/${id}/cancel`, {
+  const response = await apiFetch(`/api/discussions/${id}/cancel`, {
     method: "POST",
   });
   return readJson(response);
 }
 
+export async function retryDiscussionTurn(discussionId, turnId) {
+  const response = await apiFetch(`/api/discussions/${discussionId}/turns/${turnId}/retry`, { method: "POST" });
+  return readJson(response);
+}
+
 export function openDiscussionEvents(id, handlers) {
-  const source = new EventSource(`/api/discussions/${id}/events`);
+  const source = new EventSource(apiUrl(`/api/discussions/${id}/events`), { withCredentials: true });
   const notify = (event) => {
     handlers.onEvent?.({
       type: event.type,
@@ -190,7 +208,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = response.status;
     this.code = payload.code ?? "";
-    this.loginUrl = payload.loginUrl ?? "";
+    this.loginUrl = payload.loginUrl ? apiUrl(payload.loginUrl) : "";
     this.details = payload;
     this.limit = payload.limit;
     this.used = payload.used;

@@ -65,6 +65,7 @@ export class DiscussionOrchestrator {
     this.runningDiscussionIds = new Set();
     this.activeTurnStreams = new Map();
     this.activeBriefStreams = new Map();
+    this.retryingTurnIds = new Set();
   }
 
   async create({
@@ -221,6 +222,115 @@ export class DiscussionOrchestrator {
     }
     await this.contextCompaction.compact(conversationId, { force: true, signal });
     return this.store.conversationSnapshot(conversationId);
+  }
+
+  async retryTurn(discussionId, turnId) {
+    if (this.retryingTurnIds.has(turnId)) {
+      throw serviceError("This model response is already retrying.", "TURN_RETRY_ACTIVE", 409);
+    }
+    const [discussion, turn] = await Promise.all([
+      this.store.getDiscussion(discussionId),
+      this.store.getTurn(turnId),
+    ]);
+    if (!discussion || !turn || turn.discussionId !== discussionId || !discussion.conversationId) {
+      throw serviceError("Model response not found.", "TURN_NOT_FOUND", 404);
+    }
+    if (discussion.status !== "completed" || turn.status !== "failed") {
+      throw serviceError("Only failed responses from completed discussions can be retried.", "TURN_NOT_RETRYABLE", 409);
+    }
+
+    this.retryingTurnIds.add(turnId);
+    const controller = new AbortController();
+    this.abortControllers.set(discussionId, controller);
+    this.runningDiscussionIds.add(discussionId);
+    await this.store.updateDiscussion(discussionId, { status: "running", error: null });
+    try {
+      await this.runTurnRetry({ discussion, turn, signal: controller.signal });
+      return this.store.conversationSnapshot(discussion.conversationId);
+    } catch (error) {
+      await this.failDiscussion(discussionId, error);
+      throw error;
+    } finally {
+      this.retryingTurnIds.delete(turnId);
+      this.abortControllers.delete(discussionId);
+      this.runningDiscussionIds.delete(discussionId);
+      this.activeTurnStreams.delete(discussionId);
+      this.activeBriefStreams.delete(discussionId);
+    }
+  }
+
+  async runTurnRetry({ discussion, turn, signal }) {
+    const startedAt = Date.now();
+    const priorTurns = (await this.store.listTurns(discussion.id))
+      .filter((row) => row.status === "completed" && row.id !== turn.id && row.round < turn.round);
+    const messages = retryMessages({ discussion, turn, priorTurns });
+    const draft = this.startTurnStream({
+      discussion,
+      model: turn.model,
+      alias: turn.alias,
+      round: turn.round,
+      phase: turn.phase,
+      id: turn.id,
+    });
+    try {
+      const content = await this.completeParticipant({
+        discussion,
+        model: turn.model,
+        messages,
+        round: turn.round,
+        phase: turn.phase,
+        signal,
+        onDelta: (delta) => this.appendTurnDelta(discussion, draft, delta),
+      });
+      await this.finishTurnStream({
+        discussion,
+        draft,
+        content,
+        latencyMs: Date.now() - startedAt,
+        signal,
+        replace: true,
+      });
+    } catch (error) {
+      if (this.isStopped(discussion.id, signal)) throw error;
+      logAuditableError("retried participant response failed", error, { discussionId: discussion.id, turnId: turn.id });
+      await this.finishTurnStream({
+        discussion,
+        draft,
+        content: "",
+        error: PUBLIC_TURN_ERROR,
+        latencyMs: Date.now() - startedAt,
+        signal,
+        replace: true,
+      });
+      await this.store.updateDiscussion(discussion.id, { status: "completed" });
+      await this.store.addEvent(discussion.id, "turn_retry_failed", { turnId: turn.id, error: PUBLIC_TURN_ERROR });
+      await this.store.addEvent(discussion.id, "discussion_completed", {
+        completionReason: discussion.completionReason,
+        endedAtRound: discussion.endedAtRound,
+      });
+      return;
+    }
+
+    const successfulTurns = (await this.store.listTurns(discussion.id)).filter(isSpokenTurn);
+    await this.store.addEvent(discussion.id, "stage_started", { stage: "organizer", reason: "turn_retry" });
+    const briefStream = this.startBriefStream(discussion);
+    const generatedBrief = await this.createBriefWithRetry({ discussion, turns: successfulTurns, briefStream, signal });
+    const payload = annotateEarlyCompletion(generatedBrief, discussion.completionReason, discussion.endedAtRound, discussion.mode);
+    const brief = await this.store.saveBrief(discussion.id, "completed", payload);
+    this.activeBriefStreams.delete(discussion.id);
+    await this.store.addEvent(discussion.id, "brief_completed", { brief });
+    await this.store.updateDiscussion(discussion.id, { status: "completed", error: null });
+    const refreshedConversation = await this.contextCompaction.refresh(discussion.conversationId);
+    if (refreshedConversation?.contextUsage) {
+      await this.store.addEvent(discussion.id, "context_usage_updated", {
+        contextUsage: refreshedConversation.contextUsage,
+      });
+    }
+    await this.store.addEvent(discussion.id, "discussion_completed", {
+      completionReason: discussion.completionReason,
+      endedAtRound: discussion.endedAtRound,
+      retriedTurnId: turn.id,
+    });
   }
 
   async cancel(discussionId) {
@@ -536,7 +646,7 @@ export class DiscussionOrchestrator {
     );
   }
 
-  async recordTurn({ id = randomUUID(), discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal, status }) {
+  async recordTurn({ id = randomUUID(), discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal, status, replace = false }) {
     if (this.isStopped(discussionId, signal)) return null;
     const refrained = !error && round > 0 && (
       mode === "regular" ? isRegularRefrainResponse(content) : isAuditableRefrainResponse(content)
@@ -566,7 +676,8 @@ export class DiscussionOrchestrator {
       createdAt: new Date().toISOString(),
     };
 
-    await this.store.addTurn(turn);
+    if (replace) await this.store.updateTurn(id, turn);
+    else await this.store.addTurn(turn);
     await this.store.addEvent(discussionId, "turn_completed", { turn });
     return turn;
   }
@@ -716,9 +827,9 @@ export class DiscussionOrchestrator {
     return repair;
   }
 
-  startTurnStream({ discussion, model, alias, round, phase }) {
+  startTurnStream({ discussion, model, alias, round, phase, id = randomUUID() }) {
     const draft = {
-      id: randomUUID(),
+      id,
       discussionId: discussion.id,
       model,
       alias,
@@ -747,7 +858,7 @@ export class DiscussionOrchestrator {
     if (visibleDelta) this.publishEvent(discussion.id, "turn_delta", { turnId: draft.id, delta: visibleDelta });
   }
 
-  async finishTurnStream({ discussion, draft, content, error, latencyMs, signal }) {
+  async finishTurnStream({ discussion, draft, content, error, latencyMs, signal, replace = false }) {
     if (!draft || this.isStopped(discussion.id, signal)) return null;
     this.activeTurnStreams.get(discussion.id)?.delete(draft.id);
     return this.recordTurn({
@@ -762,6 +873,7 @@ export class DiscussionOrchestrator {
       latencyMs,
       mode: discussion.mode,
       signal,
+      replace,
     });
   }
 
@@ -897,6 +1009,56 @@ async function runWithTimeout(operation, { signal, timeoutMs, message }) {
     clearTimeout(timeout);
     removeParentAbort();
   }
+}
+
+function retryMessages({ discussion, turn, priorTurns }) {
+  const internetEnabled = Boolean(discussion.tools?.internet);
+  if (turn.round === 0) {
+    return discussion.mode === "regular"
+      ? buildRegularRoundZeroMessages({
+          question: discussion.question,
+          context: discussion.context,
+          model: shortModelName(turn.model),
+          participantCount: discussion.models.length,
+          internetEnabled,
+        })
+      : buildRoundZeroMessages({
+          question: discussion.question,
+          context: discussion.context,
+          alias: shortModelName(turn.model),
+          participantCount: discussion.models.length,
+          internetEnabled,
+        });
+  }
+  return discussion.mode === "regular"
+    ? buildRegularDebateMessages({
+        question: discussion.question,
+        context: discussion.context,
+        model: shortModelName(turn.model),
+        participantCount: discussion.models.length,
+        round: turn.round,
+        remainingRounds: discussion.rounds - turn.round,
+        priorTurns,
+        internetEnabled,
+      })
+    : buildCritiqueMessages({
+        question: discussion.question,
+        context: discussion.context,
+        alias: shortModelName(turn.model),
+        participantCount: discussion.models.length,
+        round: turn.round,
+        remainingRounds: discussion.rounds - turn.round,
+        ownTurns: priorTurns.filter((row) => row.model === turn.model),
+        peerTurns: priorTurns.filter((row) => row.model !== turn.model),
+        internetEnabled,
+      });
+}
+
+function serviceError(message, code, statusCode) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  return error;
 }
 
 function prefixClaimIds(claims, model, round) {

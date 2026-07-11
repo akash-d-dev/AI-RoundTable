@@ -8,7 +8,8 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "npm run build && MESH_FAKE=true RATE_LIMIT_MAX=1000 GUEST_IP_HASH_SECRET=e2e-guest-secret CLIENT_IP_SOURCE=railway PORT=4183 npm start",
+    command:
+      "VITE_API_BASE_URL=http://127.0.0.1:4184 npm run build && npx concurrently -k -n api,web \"MESH_FAKE=true RATE_LIMIT_MAX=1000 GUEST_IP_HASH_SECRET=e2e-guest-secret CLIENT_IP_SOURCE=railway PORT=4184 npm start\" \"npx vite preview --host 127.0.0.1 --port 4183\"",
     url: "http://127.0.0.1:4183",
     reuseExistingServer: false,
   },

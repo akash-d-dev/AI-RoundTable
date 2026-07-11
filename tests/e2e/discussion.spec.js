@@ -506,6 +506,66 @@ test("a failed summary attempt clears partial text and shows retry progress", as
   await expect(page.getByText("Discard this partial summary")).toHaveCount(0);
 });
 
+test("a failed model response can be retried and replaced in place", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const failedTurn = {
+    id: "failed-turn",
+    discussionId: "retry-discussion",
+    model: "openai/gpt-5",
+    alias: "Atlas",
+    round: 1,
+    phase: "debate",
+    status: "failed",
+    content: "",
+    payload: {},
+    latencyMs: 100,
+    error: "An error occurred while generating this model response.",
+    createdAt: "2026-07-11T10:00:00.000Z",
+  };
+  const conversation = {
+    conversation: { id: "retry-conversation", mode: "regular", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "retry-discussion",
+        question: "Retry the failed response",
+        status: "completed",
+        completionReason: "round_limit_reached",
+        endedAtRound: 1,
+        rounds: 1,
+        models: ["openai/gpt-5", "anthropic/claude-sonnet-5"],
+        tools: { internet: false },
+      },
+      turns: [failedTurn],
+      brief: { status: "completed", payload: { outcome: "Initial summary." } },
+    }],
+  };
+  await page.route("**/api/conversations/retry-conversation", (route) => route.fulfill({ json: conversation }));
+  let releaseRetry;
+  await page.route("**/api/discussions/retry-discussion/turns/failed-turn/retry", async (route) => {
+    await new Promise((resolve) => { releaseRetry = resolve; });
+    const updated = structuredClone(conversation);
+    updated.exchanges[0].turns[0] = {
+      ...failedTurn,
+      status: "completed",
+      content: "Recovered model response.",
+      payload: { text: "Recovered model response.", refrained: false },
+      error: null,
+    };
+    updated.exchanges[0].brief.payload.outcome = "Updated summary with recovered response.";
+    await route.fulfill({ json: { conversation: updated, quota: null } });
+  });
+  await page.goto("/regular/retry-conversation");
+
+  const retry = page.getByRole("button", { name: "Retry response" });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Retrying..." })).toBeDisabled();
+  releaseRetry();
+  await expect(page.getByText("Recovered model response.")).toBeVisible();
+  await expect(page.getByText("Updated summary with recovered response.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry response" })).toHaveCount(0);
+});
+
 test("Auditable chat hides provider and organizer diagnostics behind safe errors", async ({ page }) => {
   await mockSignedInApis(page, []);
   const fallbackConversation = {

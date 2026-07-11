@@ -52,8 +52,8 @@ function normalizeUser(user) {
   };
 }
 
-function cookieHeader(name, value, { maxAge, expires, secure, httpOnly = true } = {}) {
-  const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", "SameSite=Lax"];
+function cookieHeader(name, value, { maxAge, expires, secure, sameSite = "Lax", httpOnly = true } = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", `SameSite=${sameSite}`];
   if (httpOnly) parts.push("HttpOnly");
   if (secure) parts.push("Secure");
   if (Number.isFinite(maxAge)) parts.push(`Max-Age=${Math.max(0, Math.floor(maxAge))}`);
@@ -112,6 +112,14 @@ export class AuthService {
     }
   }
 
+  get cookieOptions() {
+    const production = this.settings.env === "production";
+    return {
+      secure: production,
+      sameSite: production ? "None" : "Lax",
+    };
+  }
+
   sessionDigest(token) {
     return crypto.createHmac("sha256", this.settings.sessionSecret).update(token).digest("hex");
   }
@@ -142,7 +150,7 @@ export class AuthService {
       reply,
       cookieHeader(OAUTH_STATE_COOKIE, state, {
         maxAge: OAUTH_STATE_TTL_SECONDS,
-        secure: this.settings.env === "production",
+        ...this.cookieOptions,
       }),
     );
     reply.redirect(this.createAuthorizationUrl(state));
@@ -162,7 +170,7 @@ export class AuthService {
       cookieHeader(OAUTH_STATE_COOKIE, "", {
         maxAge: 0,
         expires: new Date(0),
-        secure: this.settings.env === "production",
+        ...this.cookieOptions,
       }),
     );
 
@@ -221,7 +229,7 @@ export class AuthService {
       cookieHeader(SESSION_COOKIE, token, {
         maxAge: this.settings.authSessionDays * 24 * 60 * 60,
         expires: expiresAt,
-        secure: this.settings.env === "production",
+        ...this.cookieOptions,
       }),
     );
     return normalizeUser(user);
@@ -247,7 +255,7 @@ export class AuthService {
       cookieHeader(SESSION_COOKIE, "", {
         maxAge: 0,
         expires: new Date(0),
-        secure: this.settings.env === "production",
+        ...this.cookieOptions,
       }),
     );
   }

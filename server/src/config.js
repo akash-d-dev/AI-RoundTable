@@ -1,5 +1,10 @@
 import "dotenv/config";
 
+function positiveInteger(value, fallback, max = Number.MAX_SAFE_INTEGER) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : fallback;
+}
+
 export function isCompareDemoEnabled(environment = process.env, argv = process.argv) {
   return environment.MESH_COMPARE_DEMO === "true" || argv.includes("--demo");
 }
@@ -16,9 +21,9 @@ export const config = {
   tavilyApiKey: process.env.TAVILY_API_KEY ?? "",
   tavilySearchUrl: process.env.TAVILY_SEARCH_URL ?? "https://api.tavily.com/search",
   internetSearchTimeoutMs: Number(process.env.INTERNET_SEARCH_TIMEOUT_MS ?? 20_000),
-  participantResponseTimeoutMs: Number(process.env.PARTICIPANT_RESPONSE_TIMEOUT_MS ?? 90_000),
-  summaryResponseTimeoutMs: Number(process.env.SUMMARY_RESPONSE_TIMEOUT_MS ?? 45_000),
-  summaryMaxAttempts: Number(process.env.SUMMARY_MAX_ATTEMPTS ?? 2),
+  participantResponseTimeoutMs: positiveInteger(process.env.PARTICIPANT_RESPONSE_TIMEOUT_MS, 90_000),
+  summaryResponseTimeoutMs: positiveInteger(process.env.SUMMARY_RESPONSE_TIMEOUT_MS, 45_000),
+  summaryMaxAttempts: positiveInteger(process.env.SUMMARY_MAX_ATTEMPTS, 2, 3),
   fakeMesh: process.env.MESH_FAKE === "true" || process.env.NODE_ENV === "test",
   retentionHours: Number(process.env.RETENTION_HOURS ?? 24),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 60),

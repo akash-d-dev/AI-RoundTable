@@ -79,7 +79,6 @@ export function SharedConversationPage({ token }) {
             conversation={state.snapshot}
             mode={state.snapshot.conversation.mode}
             collapseState={collapseState}
-            autoScroll={false}
             onToggleRound={(roundKey) => setCollapseState((current) => toggleRoundState(current, roundKey))}
           />
           <footer className="border-t border-line px-4 py-4 text-center text-xs text-quaternary">

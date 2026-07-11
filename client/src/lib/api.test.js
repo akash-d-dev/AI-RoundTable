@@ -11,6 +11,8 @@ import {
   startConversation,
 } from "./api.js";
 
+const API_BASE = "http://localhost:3000";
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("frontend API client", () => {
@@ -27,7 +29,7 @@ describe("frontend API client", () => {
       name: "ApiError",
       status: 401,
       code: "LOGIN_REQUIRED",
-      loginUrl: "/api/auth/google",
+      loginUrl: `${API_BASE}/api/auth/google`,
       remaining: 0,
       required: 4,
     });
@@ -39,7 +41,9 @@ describe("frontend API client", () => {
 
     await listConversations({ mode: "regular", cursor: "cursor-1", limit: 20 });
 
-    expect(fetch).toHaveBeenCalledWith("/api/conversations?mode=regular&cursor=cursor-1&limit=20");
+    expect(fetch).toHaveBeenCalledWith(`${API_BASE}/api/conversations?mode=regular&cursor=cursor-1&limit=20`, {
+      credentials: "include",
+    });
   });
 
   it("starts a conversation with one atomic request", async () => {
@@ -49,8 +53,9 @@ describe("frontend API client", () => {
 
     await startConversation(payload);
 
-    expect(fetch).toHaveBeenCalledWith("/api/conversations/start", expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith(`${API_BASE}/api/conversations/start`, expect.objectContaining({
       method: "POST",
+      credentials: "include",
       body: JSON.stringify(payload),
     }));
   });
@@ -61,10 +66,11 @@ describe("frontend API client", () => {
 
     await renameConversation("chat-1", "Roadmap");
 
-    expect(fetch).toHaveBeenCalledWith("/api/conversations/chat-1", {
+    expect(fetch).toHaveBeenCalledWith(`${API_BASE}/api/conversations/chat-1`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: "Roadmap" }),
+      credentials: "include",
     });
   });
 
@@ -77,10 +83,10 @@ describe("frontend API client", () => {
     await revokeConversationShare("chat-1");
     await getSharedConversation("share_token");
 
-    expect(fetch).toHaveBeenNthCalledWith(1, "/api/conversations/chat-1/share", { method: "POST" });
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/conversations/chat-1/share", { method: "PUT" });
-    expect(fetch).toHaveBeenNthCalledWith(3, "/api/conversations/chat-1/share", { method: "DELETE" });
-    expect(fetch).toHaveBeenNthCalledWith(4, "/api/shared-conversations/share_token");
+    expect(fetch).toHaveBeenNthCalledWith(1, `${API_BASE}/api/conversations/chat-1/share`, { method: "POST", credentials: "include" });
+    expect(fetch).toHaveBeenNthCalledWith(2, `${API_BASE}/api/conversations/chat-1/share`, { method: "PUT", credentials: "include" });
+    expect(fetch).toHaveBeenNthCalledWith(3, `${API_BASE}/api/conversations/chat-1/share`, { method: "DELETE", credentials: "include" });
+    expect(fetch).toHaveBeenNthCalledWith(4, `${API_BASE}/api/shared-conversations/share_token`, { credentials: "include" });
   });
 
   it("exposes ApiError as an Error subtype", () => {

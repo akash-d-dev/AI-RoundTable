@@ -71,7 +71,7 @@ textarea {
 }
 
 /* Scale transcript + composer only (leave top bar / sidebar alone). */
-.chat-main {
+.chat-pane {
   zoom: 0.95;
 }
 

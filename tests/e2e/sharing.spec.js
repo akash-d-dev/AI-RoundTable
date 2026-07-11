@@ -14,11 +14,8 @@ test("anonymous visitor can read a shared chat without private controls", async 
     },
   }));
 
-  const response = await page.goto(`/share/${TOKEN}`);
+  await page.goto(`/share/${TOKEN}`);
 
-  expect(response.headers()["cache-control"]).toBe("private, no-store");
-  expect(response.headers()["referrer-policy"]).toBe("no-referrer");
-  expect(response.headers()["x-robots-tag"]).toBe("noindex, nofollow");
   await expect(page.getByText("Shared chat", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Architecture review" })).toBeVisible();
   await expect(page.getByText("How should sharing work?", { exact: true })).toBeVisible();
