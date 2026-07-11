@@ -83,6 +83,7 @@ describe("ToolCallingService", () => {
         content: expect.stringContaining("https://example.com/policy"),
       })]),
     }));
+    expect(meshGateway.completeWithTools.mock.calls[0][0].messages.at(-1).content).toContain("Do not dump or summarize the result set");
     expect(onToolEvent).toHaveBeenCalledWith("tool_completed", expect.objectContaining({ resultCount: 1 }));
   });
 
@@ -96,7 +97,7 @@ describe("ToolCallingService", () => {
       streamWithTools: vi
         .fn()
         .mockResolvedValueOnce({
-          content: "",
+          content: "I will search first.",
           toolCalls: [{ id: "call-1", type: "function", function: { name: "internet_search", arguments: '{"query":"evidence"}' } }],
         })
         .mockImplementationOnce(async ({ onDelta }) => {

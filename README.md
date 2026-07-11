@@ -177,7 +177,7 @@ Add these variables:
 MESHAPI_API_KEY=rsk_your_key_here
 TAVILY_API_KEY=tvly_your_key_here
 NODE_ENV=production
-ORGANIZER_MODEL=google/gemini-2.5-flash
+ORGANIZER_MODEL=openai/gpt-4o-mini
 ```
 
 Railway uses `railway.json`.

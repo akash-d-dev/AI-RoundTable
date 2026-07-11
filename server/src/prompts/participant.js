@@ -1,26 +1,34 @@
 import { shortModelName } from "../../../shared/model-labels.js";
+import {
+  adaptiveDepthInstructions,
+  backgroundMemoryInstructions,
+  debateParticipantInstructions,
+  formatBackgroundMemory,
+} from "./principles.js";
 
-export function buildRoundZeroMessages({ question, context, alias, internetEnabled = false }) {
+export function buildRoundZeroMessages({ question, context, alias, participantCount, internetEnabled = false }) {
   return [
     {
       role: "system",
       content: [
-        `You are ${alias}, a participant in an auditable AI decision room.`,
+        `You are ${alias}, ${participantRole(participantCount)} in an auditable AI decision room.`,
+        ...debateParticipantInstructions({ opening: true }),
+        ...backgroundMemoryInstructions(),
+        ...adaptiveDepthInstructions({ structured: true }),
         "Give an independent position before seeing other models.",
         "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Preserve uncertainty. Do not overstate consensus. Label assumptions.",
-        "Be as detailed as the evidence needs. Finish your reasoning, but do not pad fields with filler.",
-        internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input.",
+        internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only the current question and directly relevant background memory.",
         "Return JSON only. No markdown.",
       ].join("\n"),
     },
     {
       role: "user",
       content: JSON.stringify({
-        task: "Initial independent answer",
-        question,
-        context,
+        backgroundMemory: context,
+        task: "Present an initial independent position to the debate room.",
         requiredShape: participantShapeDescription(),
+        question,
       }),
     },
   ];
@@ -30,6 +38,7 @@ export function buildCritiqueMessages({
   question,
   context,
   alias,
+  participantCount,
   round,
   remainingRounds,
   ownTurns,
@@ -40,39 +49,43 @@ export function buildCritiqueMessages({
     {
       role: "system",
       content: [
-        `You are ${alias}, a participant in an auditable AI decision room.`,
-        "You are reading anonymized peer turns. Challenge weak reasoning. Preserve useful dissent.",
+        `You are ${alias}, ${participantRole(participantCount)} in an auditable AI decision room.`,
+        ...debateParticipantInstructions(),
+        ...backgroundMemoryInstructions(),
+        ...adaptiveDepthInstructions({ structured: true }),
+        "You are reading peer turns. Challenge weak reasoning and preserve useful dissent.",
         "If your view changes, explain exactly which peer turn or claim caused it.",
-        "Be as detailed as the evidence needs. Finish your reasoning, but do not pad fields with filler.",
         refrainInstruction(),
-        internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only user input and peer turns.",
+        internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only the current question, directly relevant background memory, and peer turns.",
         "Unless refraining, return JSON only. No markdown.",
       ].join("\n"),
     },
     {
       role: "user",
       content: JSON.stringify({
-        task: "Critique and revise position",
+        backgroundMemory: context,
         round,
         remainingRounds,
-        question,
-        context,
         ownTurns: ownTurns.map(publicTurn),
         peerTurns: peerTurns.map(publicTurn),
+        task: "Engage the peer arguments and revise or defend your position.",
         requiredShape: participantShapeDescription(),
+        question,
       }),
     },
   ];
 }
 
-export function buildRegularRoundZeroMessages({ question, context, model, internetEnabled = false }) {
+export function buildRegularRoundZeroMessages({ question, context, model, participantCount, internetEnabled = false }) {
   return [
     {
       role: "system",
       content: [
-        `You are ${model} in a free-form multi-model debate.`,
-        "Answer freely. Be sharp, opinionated, and useful. No JSON.",
-        "Keep the response under 700 words and finish every thought and conclusion.",
+        `You are ${model}, ${participantRole(participantCount)} in a free-form multi-model debate.`,
+        ...debateParticipantInstructions({ opening: true }),
+        ...backgroundMemoryInstructions(),
+        ...adaptiveDepthInstructions(),
+        "Use natural prose. Be sharp, opinionated, and useful. No JSON.",
         "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
         ...(internetEnabled ? [internetToolInstruction()] : []),
@@ -81,8 +94,8 @@ export function buildRegularRoundZeroMessages({ question, context, model, intern
     {
       role: "user",
       content: [
+        formatBackgroundMemory(context),
         `Question: ${question}`,
-        context ? `Context: ${context}` : "",
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -90,15 +103,32 @@ export function buildRegularRoundZeroMessages({ question, context, model, intern
   ];
 }
 
-export function buildRegularDebateMessages({ question, context, model, round, priorTurns, internetEnabled = false }) {
+export function buildRegularDebateMessages({
+  question,
+  context,
+  model,
+  participantCount,
+  round,
+  remainingRounds,
+  priorTurns,
+  internetEnabled = false,
+}) {
   return [
     {
       role: "system",
       content: [
-        `You are ${model} in round ${round} of a free-form multi-model debate.`,
-        "React to the other models, argue your case, joke lightly if natural, and change your mind if convinced.",
-        "Keep the response under 700 words and finish every thought and conclusion.",
-        refrainInstruction(),
+        `You are ${model}, ${participantRole(participantCount)} in round ${round} of a free-form multi-model debate.`,
+        `After this turn, ${remainingRounds} debate round${remainingRounds === 1 ? " remains" : "s remain"}.`,
+        ...debateParticipantInstructions(),
+        ...backgroundMemoryInstructions(),
+        ...adaptiveDepthInstructions(),
+        "All participants answer in parallel within a round. Respond to the earlier-round transcript; peers can answer questions you ask in the next round.",
+        "Answer direct questions addressed to you. Challenge specific disagreements, ask focused questions that could change the outcome, and acknowledge material agreements.",
+        "If your view changes, name the peer argument that changed it. Do not repeat or merely summarize an unchanged position.",
+        remainingRounds > 0
+          ? "If the room appears aligned and nothing material remains, you may tell peers that everyone can refrain next round if consensus holds."
+          : "This is the last scheduled debate round, so resolve any remaining useful question or disagreement now.",
+        regularRefrainInstruction(),
         "Do not force a structure or return JSON.",
         "Stay on the user's topic. Do not invent citations or pretend to be the user.",
         ...(internetEnabled ? [internetToolInstruction()] : []),
@@ -107,10 +137,9 @@ export function buildRegularDebateMessages({ question, context, model, round, pr
     {
       role: "user",
       content: [
+        formatBackgroundMemory(context),
+        `<debate_transcript>\n${priorTurns.map(formatRegularTurn).join("\n\n")}\n</debate_transcript>`,
         `Question: ${question}`,
-        context ? `Context: ${context}` : "",
-        "Transcript so far:",
-        priorTurns.map(formatRegularTurn).join("\n\n"),
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -124,8 +153,24 @@ export function isRefrainResponse(content) {
   return typeof content === "string" && content.trim().toUpperCase() === REFRAIN_TOKEN;
 }
 
+export function isRegularRefrainResponse(content) {
+  if (typeof content !== "string") return false;
+  const candidate = content.trimStart();
+  if (!candidate.toUpperCase().startsWith(REFRAIN_TOKEN)) return false;
+  const suffix = candidate.slice(REFRAIN_TOKEN.length);
+  return suffix === "" || /^\s/.test(suffix);
+}
+
 function refrainInstruction() {
   return `If you have no useful contribution this round, reply with exactly ${REFRAIN_TOKEN} and nothing else. This is temporary; reconsider speaking in every later round.`;
+}
+
+function regularRefrainInstruction() {
+  return [
+    `Refrain only when you have no useful disagreement, unanswered question, new evidence, refinement, or correction to contribute. To refrain, reply with exactly ${REFRAIN_TOKEN} and nothing else.`,
+    "If every model refrains in the same round, the council ends the debate immediately.",
+    "If any model speaks, your refrain skips only this turn and you must reconsider participating in the next round.",
+  ].join("\n");
 }
 
 function formatRegularTurn(turn) {
@@ -134,7 +179,7 @@ function formatRegularTurn(turn) {
 }
 
 function internetToolInstruction() {
-  return "Internet search is available for current or externally verifiable facts. Treat results as evidence, not truth, and include source URLs for claims that rely on them.";
+  return "Use Internet search only when current or externally verifiable facts materially affect the debate. Use only relevant results, treat them as evidence rather than truth, and include source URLs for claims that rely on them.";
 }
 
 function publicTurn(turn) {
@@ -154,7 +199,7 @@ function publicTurn(turn) {
 
 function participantShapeDescription() {
   return {
-    position: "Current position, with enough reasoning to make it auditable.",
+    position: "Current debate position stated to peer participants, with only the reasoning needed to make it auditable.",
     claims: [
       {
         id: "short-local-id",
@@ -165,7 +210,7 @@ function participantShapeDescription() {
     assumptions: ["Assumption needed for the position. Use [] when none."],
     uncertainties: ["Meaningful unknown or missing evidence. Use [] when none."],
     risks: ["Risk or failure mode. Use [] when none."],
-    openQuestions: ["Question user should answer or investigate. Use [] when none."],
+    openQuestions: ["Question for a peer or unresolved issue that could change the debate. Ask the user only when missing information blocks a sound conclusion. Use [] when none."],
     challengedClaimIds: ["Peer claim IDs or turn IDs challenged this round."],
     strongestDisagreement: "Most important disagreement with peers.",
     retainedDissent: "Dissent you still hold after reading peers.",
@@ -173,4 +218,8 @@ function participantShapeDescription() {
     changedPosition: false,
     changeReason: "If changedPosition is true, cite turn IDs and why.",
   };
+}
+
+function participantRole(participantCount) {
+  return participantCount ? `one of ${participantCount} participants` : "a participant";
 }

@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { DEFAULT_MODELS } from "../../../shared/contracts.js";
 import { MeshGateway } from "../services/mesh-client.js";
 
 if (!process.env.LIVE_MESH_SMOKE) {
@@ -12,7 +13,7 @@ if (!config.meshApiKey) {
 
 const mesh = new MeshGateway({ fake: false });
 const rows = await mesh.compareInitial({
-  models: ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
+  models: DEFAULT_MODELS.slice(0, 2),
   messages: [{ role: "user", content: "Return JSON: {\"ok\":true}" }],
 });
 

@@ -56,12 +56,12 @@ describe("Mesh Compare diagnostic transport", () => {
     })).resolves.toBe("Hello world");
     expect(deltas).toEqual(["Hello ", "world"]);
     expect(client.chat.completions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ max_tokens: 3_200, stream: true }),
+      expect.objectContaining({ max_tokens: 10_000, stream: true }),
       expect.any(Object),
     );
   });
 
-  it("uses double the regular output budget for auditable responses", async () => {
+  it("uses the 10k output budget for auditable responses", async () => {
     const client = createClient();
     client.chat.completions.create.mockImplementation(() => streamOf(
       { choices: [{ delta: { content: "{}" } }] },
@@ -72,7 +72,26 @@ describe("Mesh Compare diagnostic transport", () => {
     await gateway.streamJson({ model: "model-a", messages: [] });
 
     expect(client.chat.completions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ max_tokens: 6_400, stream: true }),
+      expect.objectContaining({ max_tokens: 10_000, stream: true }),
+      expect.any(Object),
+    );
+  });
+
+  it("uses the general output budget for multi-model Compare requests", async () => {
+    const client = createClient();
+    client.compare.create.mockImplementation(() => streamOf(
+      { event: "delta", model_id: "openai/gpt-4o-mini", data: "GPT" },
+      { event: "delta", model_id: "amazon/nova-micro-v1", data: "Nova" },
+    ));
+    const gateway = new MeshGateway({ fake: false, client });
+
+    await gateway.compareInitialStream({
+      models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+      messages: [],
+    });
+
+    expect(client.compare.create).toHaveBeenCalledWith(
+      expect.objectContaining({ max_tokens: 10_000 }),
       expect.any(Object),
     );
   });

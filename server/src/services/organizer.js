@@ -15,37 +15,24 @@ const BRIEF_SECTIONS = [
 ];
 
 export class OrganizerService {
-  constructor(meshGateway, toolCallingService = null) {
+  constructor(meshGateway) {
     this.meshGateway = meshGateway;
-    this.toolCallingService = toolCallingService;
   }
 
-  async createBrief({ discussion, turns, signal, onToolEvent, onDelta }) {
-    const internetEnabled = Boolean(discussion.tools?.internet && this.toolCallingService);
+  async createBrief({ discussion, turns, signal, onDelta }) {
     if (discussion.mode === "regular") {
       const messages = buildRegularOrganizerMessages({
         question: discussion.question,
-        context: discussion.context,
         turns,
-        internetEnabled,
       });
       assertPromptFits(messages, discussion.mode);
-      const outcome = internetEnabled
-        ? await (this.toolCallingService.stream?.bind(this.toolCallingService) ?? this.toolCallingService.complete.bind(this.toolCallingService))({
-            model: config.organizerModel,
-            messages,
-            mode: discussion.mode,
-            signal,
-            onToolEvent,
-            onDelta,
-          })
-        : await (this.meshGateway.streamText?.bind(this.meshGateway) ?? this.meshGateway.completeText.bind(this.meshGateway))({
-            model: config.organizerModel,
-            messages,
-            mode: discussion.mode,
-            signal,
-            onDelta,
-          });
+      const outcome = await (this.meshGateway.streamText?.bind(this.meshGateway) ?? this.meshGateway.completeText.bind(this.meshGateway))({
+        model: config.organizerModel,
+        messages,
+        mode: discussion.mode,
+        signal,
+        onDelta,
+      });
       return emptyBrief(outcome || "The organizer could not produce a debate summary.");
     }
 
@@ -53,34 +40,28 @@ export class OrganizerService {
       question: discussion.question,
       context: discussion.context,
       turns,
-      internetEnabled,
     });
     assertPromptFits(messages, discussion.mode);
 
-    const text = internetEnabled
-      ? await (this.toolCallingService.stream?.bind(this.toolCallingService) ?? this.toolCallingService.complete.bind(this.toolCallingService))({
-          model: config.organizerModel,
-          messages,
-          responseFormat: organizerResponseFormat,
-          mode: discussion.mode,
-          signal,
-          onToolEvent,
-          onDelta,
-        })
-      : await (this.meshGateway.streamJson?.bind(this.meshGateway) ?? this.meshGateway.completeJson.bind(this.meshGateway))({
-          model: config.organizerModel,
-          messages,
-          responseFormat: organizerResponseFormat,
-          signal,
-          onDelta,
-        });
+    const text = await (this.meshGateway.streamJson?.bind(this.meshGateway) ?? this.meshGateway.completeJson.bind(this.meshGateway))({
+      model: config.organizerModel,
+      messages,
+      responseFormat: organizerResponseFormat,
+      signal,
+      onDelta,
+    });
 
-    const parsed = safeJsonParse(text, fallbackBrief());
+    const parsed = safeJsonParse(text, null);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Organizer returned invalid JSON.");
+    }
     const normalized = briefSchema.parse({
-      ...fallbackBrief(),
       ...parsed,
       invalidItems: [],
     });
+    if (!normalized.outcome.trim()) {
+      throw new Error("Organizer returned a brief without an outcome.");
+    }
 
     return validateBriefSources(normalized, turns);
   }
@@ -119,19 +100,6 @@ export function fallbackBriefFromTurns({ turns, error }) {
     assumptions: sourceItems(turns, "assumptions", "Assumption"),
     unresolvedQuestions: sourceItems(turns, "openQuestions", "Open question"),
     opinionChanges: sourceItems(turns, "newInsight", "Model insight"),
-    invalidItems: [],
-  };
-}
-
-function fallbackBrief() {
-  return {
-    outcome: "The organizer could not produce a complete structured brief.",
-    agreements: [],
-    disagreements: [],
-    tradeOffs: [],
-    assumptions: [],
-    unresolvedQuestions: [],
-    opinionChanges: [],
     invalidItems: [],
   };
 }

@@ -96,6 +96,11 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           </section>
         );
       })}
+      {mode === "regular" && discussion.completionReason === "all_agents_refrained" ? (
+        <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-sm font-semibold text-secondary" role="status">
+          All models refrained in round {discussion.endedAtRound}. The council ended the debate early.
+        </div>
+      ) : null}
       {isSubmitting || isRunning ? (
         <div
           className="flex items-center gap-2 rounded-2xl border border-dashed border-line-strong bg-surface/70 px-3 py-2 text-xs font-semibold text-tertiary"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildConversationHistory, inferLegacyCompactionBoundary } from "./conversation-history.js";
+import { buildConversationHistory, buildExchangeContext, inferLegacyCompactionBoundary } from "./conversation-history.js";
 
 describe("conversation history", () => {
   it("keeps every uncompacted exchange with navbar model names", () => {
@@ -15,7 +15,7 @@ describe("conversation history", () => {
     expect(history).toContain("Older decision: favor a focused MVP.");
     expect(history).toContain("Mistral Large 3: Latest answer.");
     expect(history).toContain("Nova Micro: Second answer.");
-    expect(history).toContain("GPT Mini: Old answer.");
+    expect(history).toContain("GPT 4o Mini: Old answer.");
   });
 
   it("includes only exchanges newer than the compacted boundary", () => {
@@ -40,6 +40,18 @@ describe("conversation history", () => {
     expect(inferLegacyCompactionBoundary("No exchange markers")).toBe(0);
   });
 
+  it("labels profile and history as background memory rather than current user input", () => {
+    const context = buildExchangeContext({
+      baseContext: "The user is a backend engineer.",
+      memory: "The user previously chose option A.",
+      exchanges: [],
+    });
+
+    expect(context).toContain("Persistent user background:");
+    expect(context).toContain("Prior conversation memory:");
+    expect(context).not.toContain("User context:");
+  });
+
   it("excludes refrained turns but keeps a stopped user message", () => {
     const refrain = { model: "openai/gpt-4o-mini", status: "completed", payload: { text: "", refrained: true } };
     const history = buildConversationHistory({
@@ -48,7 +60,7 @@ describe("conversation history", () => {
     });
 
     expect(history).toContain("User: Stopped before any reply");
-    expect(history).not.toContain("GPT Mini:");
+    expect(history).not.toContain("GPT 4o Mini:");
   });
 });
 

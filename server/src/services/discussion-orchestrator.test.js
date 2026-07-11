@@ -11,7 +11,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
       completeText: vi.fn(async ({ model, messages }) => {
-        if (messages[0].content.includes("Write a short plain-language wrap-up")) {
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) {
           organizerMessages = messages;
           return "Spoken summary.";
         }
@@ -43,9 +43,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(snapshot.turns.filter((turn) => turn.payload.refrained)).toHaveLength(3);
     expect(snapshot.turns.find((turn) => turn.model === MODELS[0] && turn.round === 2)?.content).toContain("re-entering");
     expect(snapshot.turns.some((turn) => turn.round === 4)).toBe(false);
-    expect(snapshot.brief.payload.outcome).toBe(
-      "Debate ended early in round 3 because every agent refrained from speaking.\n\nSpoken summary.",
-    );
+    expect(snapshot.brief.payload.outcome).toBe("Spoken summary.");
     expect(organizerMessages[1].content).not.toContain("[[REFRAIN]]");
     expect(organizerMessages[1].content).not.toContain("Refrained from speaking");
     const roundTwoPrompt = gateway.completeText.mock.calls
@@ -59,7 +57,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
       completeText: vi.fn(async ({ model, messages }) => {
-        if (messages[0].content.includes("Write a short plain-language wrap-up")) return "Summary.";
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) return "Summary.";
         const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
         if (round === 1 && model === MODELS[1]) throw new Error("Model unavailable");
         return "[[REFRAIN]]";
@@ -79,6 +77,53 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(snapshot.discussion).toMatchObject({ completionReason: "all_agents_refrained", endedAtRound: 2 });
     expect(snapshot.turns.find((turn) => turn.round === 1 && turn.model === MODELS[1])?.status).toBe("failed");
     expect(snapshot.turns.filter((turn) => turn.round === 2 && turn.payload.refrained)).toHaveLength(2);
+  });
+
+  it("suppresses and accepts a regular refrain token followed by provider explanation", async () => {
+    const store = new MemoryStore();
+    const published = [];
+    const publishEvent = store.publishEvent.bind(store);
+    store.publishEvent = (discussionId, type, payload) => {
+      published.push({ type, payload });
+      return publishEvent(discussionId, type, payload);
+    };
+    const gateway = {
+      compareInitialStream: vi.fn(async ({ models, onDelta }) => {
+        const rows = models.map((model) => ({ model, content: `Opening from ${model}` }));
+        for (const row of rows) await onDelta(row.model, row.content);
+        return rows;
+      }),
+      streamText: vi.fn(async ({ model, messages, onDelta }) => {
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) {
+          await onDelta?.("Opening positions were summarized.");
+          return "Opening positions were summarized.";
+        }
+        const chunks = model === MODELS[0]
+          ? [" [[ref", "rain]]", "\n\n(Note: consensus reached.)"]
+          : ["[[REFRAIN]]"];
+        for (const chunk of chunks) await onDelta(chunk);
+        return chunks.join("");
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Has the council reached consensus?",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 2,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.discussion).toMatchObject({ completionReason: "all_agents_refrained", endedAtRound: 1 });
+    expect(snapshot.turns.filter((turn) => turn.round === 1)).toHaveLength(2);
+    expect(snapshot.turns.filter((turn) => turn.round === 1).every((turn) => turn.payload.refrained)).toBe(true);
+    expect(snapshot.turns.filter((turn) => turn.round === 1).every((turn) => turn.content === "")).toBe(true);
+    expect(published.filter((event) => event.type === "turn_delta" && event.payload.delta.includes("REFRAIN"))).toEqual([]);
+    expect(published.filter((event) => event.type === "turn_delta" && event.payload.delta.includes("consensus reached"))).toEqual([]);
+    expect(snapshot.turns.some((turn) => turn.round === 2)).toBe(false);
+    expect(snapshot.brief.payload.outcome).toBe("Opening positions were summarized.");
   });
 
   it("supports unanimous refrain in auditable mode", async () => {
@@ -117,14 +162,14 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(snapshot.brief.payload.outcome).toContain("Debate ended early in round 1");
   });
 
-  it("saves a source-linked fallback brief when the auditable organizer fails", async () => {
+  it("saves a source-linked fallback brief when the auditable organizer returns invalid JSON", async () => {
     const store = new MemoryStore();
     const opening = JSON.stringify({ position: "Choose the mountain route.", assumptions: ["Weather stays stable"] });
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
       completeJson: vi.fn(async ({ messages }) => {
         if (messages[0].content.includes("neutral organizer")) {
-          throw new Error("Model response exceeded the output limit before completing.");
+          return "not valid JSON";
         }
         return JSON.stringify({ position: "Choose the mountain route." });
       }),
@@ -143,6 +188,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
 
     expect(snapshot.discussion.status).toBe("completed");
     expect(snapshot.brief.payload.outcome).toContain("organizer could not generate");
+    expect(snapshot.brief.payload.outcome).toContain("Organizer returned invalid JSON");
     expect(snapshot.brief.payload.assumptions).toHaveLength(2);
     expect(events.some((event) => event.type === "brief_fallback")).toBe(true);
   });
@@ -167,7 +213,7 @@ describe("DiscussionOrchestrator round barriers", () => {
         return models.map((model) => ({ model, content: `Opening from ${model}` }));
       }),
       streamText: vi.fn(async ({ model, messages, onDelta }) => {
-        if (messages[0].content.includes("Write a short plain-language wrap-up")) return "Summary.";
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) return "Summary.";
         const content = `Round one from ${model}`;
         await onDelta(content);
         return content;
@@ -212,7 +258,7 @@ describe("DiscussionOrchestrator round barriers", () => {
         return models.map((model) => ({ model, content: `Opening from ${model}` }));
       }),
       streamText: vi.fn(async ({ model, messages, onDelta }) => {
-        if (messages[0].content.includes("Write a short plain-language wrap-up")) return "Summary.";
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) return "Summary.";
         const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
         calls.push({ model, round });
         if (round === 1 && model === MODELS[1]) {
@@ -252,13 +298,14 @@ describe("DiscussionOrchestrator context compaction", () => {
     const store = new MemoryStore();
     const gateway = {
       compareInitialStream: vi.fn(async ({ models, onDelta }) => {
-        for (const model of models) await onDelta(model, `Opening from ${model}`);
-        return models.map((model) => ({ model, content: `Opening from ${model}` }));
+        const rows = models.map((model) => ({ model, content: `Opening from ${model}: ${"o".repeat(10_000)}` }));
+        for (const row of rows) await onDelta(row.model, row.content);
+        return rows;
       }),
       streamText: vi.fn(async ({ model, messages, onDelta }) => {
-        const content = messages[0].content.includes("Write a short plain-language wrap-up")
+        const content = messages[0].content.includes("AI Council recorder and synthesizer")
           ? "Discussion summary."
-          : `Debate from ${model}`;
+          : `Debate from ${model}: ${"d".repeat(10_000)}`;
         await onDelta?.(content);
         return content;
       }),
@@ -403,7 +450,7 @@ describe("DiscussionOrchestrator cancellation", () => {
         return models.map((model) => ({ model, content: `Opening ${model}` }));
       }),
       streamText: vi.fn(async ({ model, messages, onDelta }) => {
-        if (messages[0].content.includes("Write a short plain-language wrap-up")) {
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) {
           throw new Error("Organizer must not start after Stop");
         }
         const round = Number(messages[0].content.match(/round (\d+)/)?.[1]);
@@ -450,41 +497,46 @@ async function waitForTerminalSnapshot(store, discussionId) {
 }
 
 async function seedLargeCompletedExchange(store, conversationId) {
-  const createdAt = "2026-07-11T00:00:01.000Z";
-  await store.createDiscussion({
-    id: "large-history-discussion",
-    conversationId,
-    exchangeIndex: 1,
-    userId: "user-1",
-    question: "Large prior question",
-    context: "",
-    mode: "regular",
-    models: MODELS,
-    tools: { internet: false },
-    rounds: 1,
-    status: "completed",
-    completionReason: "round_limit_reached",
-    endedAtRound: 1,
-    error: null,
-    createdAt,
-    updatedAt: createdAt,
-    expiresAt: null,
-  });
-  const content = "x".repeat(240_000);
-  await store.addTurn({
-    id: "large-history-turn",
-    discussionId: "large-history-discussion",
-    model: MODELS[0],
-    alias: "Atlas",
-    round: 0,
-    phase: "independent",
-    status: "completed",
-    content,
-    payload: { text: content },
-    latencyMs: 1,
-    error: null,
-    createdAt,
-  });
+  const exchanges = [
+    { index: 1, id: "large-history", question: "Large prior question", content: "x".repeat(180_000) },
+    { index: 2, id: "recent-history", question: "Recent prior question", content: "Keep this exchange raw." },
+  ];
+  for (const exchange of exchanges) {
+    const createdAt = `2026-07-11T00:00:0${exchange.index}.000Z`;
+    await store.createDiscussion({
+      id: `${exchange.id}-discussion`,
+      conversationId,
+      exchangeIndex: exchange.index,
+      userId: "user-1",
+      question: exchange.question,
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      tools: { internet: false },
+      rounds: 1,
+      status: "completed",
+      completionReason: "round_limit_reached",
+      endedAtRound: 1,
+      error: null,
+      createdAt,
+      updatedAt: createdAt,
+      expiresAt: null,
+    });
+    await store.addTurn({
+      id: `${exchange.id}-turn`,
+      discussionId: `${exchange.id}-discussion`,
+      model: MODELS[0],
+      alias: "Atlas",
+      round: 0,
+      phase: "independent",
+      status: "completed",
+      content: exchange.content,
+      payload: { text: exchange.content },
+      latencyMs: 1,
+      error: null,
+      createdAt,
+    });
+  }
 }
 
 async function waitForStatus(store, discussionId, status) {

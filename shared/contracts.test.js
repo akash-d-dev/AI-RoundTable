@@ -1,19 +1,39 @@
 import { describe, expect, it } from "vitest";
 import {
   CONVERSATION_HISTORY_LIMITS,
+  CURATED_MODELS,
+  DEFAULT_MODELS,
   createDiscussionSchema,
   createExchangeSchema,
   listConversationsQuerySchema,
   regularTurnPayloadSchema,
   startConversationSchema,
   turnPayloadSchema,
+  SUMMARIZER_MODEL,
 } from "./contracts.js";
 
 const basePayload = {
   question: "Which direction should we choose?",
-  models: ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
+  models: ["openai/gpt-4.1-mini", "xai/grok-4.1-fast-non-reasoning"],
   rounds: 1,
 };
+
+describe("model roster", () => {
+  it("keeps participant models separate from the GPT-4o Mini summarizer", () => {
+    expect(CURATED_MODELS.map(({ id, label }) => ({ id, label }))).toEqual(expect.arrayContaining([
+      { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning" },
+      { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini" },
+    ]));
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("anthropic/claude-3-haiku");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("google/gemini-2.5-flash");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("openai/gpt-4o-mini");
+    expect(DEFAULT_MODELS).toEqual([
+      "openai/gpt-4.1-mini",
+      "xai/grok-4.1-fast-non-reasoning",
+    ]);
+    expect(SUMMARIZER_MODEL).toMatchObject({ id: "openai/gpt-4o-mini", label: "GPT 4o Mini" });
+  });
+});
 
 describe("tool access contracts", () => {
   it("defaults Internet access to disabled", () => {
@@ -54,6 +74,13 @@ describe("start conversation contract", () => {
         models: [basePayload.models[0], basePayload.models[0]],
       }),
     ).toThrow("Models must be unique.");
+    expect(() =>
+      startConversationSchema.parse({
+        ...basePayload,
+        mode: "regular",
+        models: ["openai/gpt-4.1-mini", "google/gemini-2.5-flash"],
+      }),
+    ).toThrow("Every participant model must be available in the current model catalog.");
   });
 });
 
@@ -100,6 +127,21 @@ describe("turn payload contracts", () => {
   it("defaults existing spoken turns to not refrained", () => {
     expect(regularTurnPayloadSchema.parse({ text: "Keep debating." })).toEqual({ text: "Keep debating.", refrained: false });
     expect(turnPayloadSchema.parse({ position: "Keep debating." }).refrained).toBe(false);
+  });
+
+  it("normalizes nullable optional model fields", () => {
+    expect(turnPayloadSchema.parse({
+      position: "Keep debating.",
+      changeReason: null,
+      strongestDisagreement: null,
+      changedPosition: null,
+      openQuestions: null,
+    })).toMatchObject({
+      changeReason: "",
+      strongestDisagreement: "",
+      changedPosition: false,
+      openQuestions: [],
+    });
   });
 
   it("accepts explicit refrain turns in both modes", () => {

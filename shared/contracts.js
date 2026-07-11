@@ -18,8 +18,8 @@ export const CONVERSATION_HISTORY_LIMITS = {
 export const PROMPT_LIMITS = {
   question: 2_000,
   context: 16_000,
-  regularMaxTokens: 3_200,
-  auditableMaxTokens: 6_400,
+  regularMaxTokens: 10_000,
+  auditableMaxTokens: 10_000,
 };
 
 export const CONTEXT_WINDOW = {
@@ -38,23 +38,22 @@ export const toolAccessSchema = z
   .default({ internet: false });
 
 export const DEFAULT_MODELS = [
-  "openai/gpt-4o-mini",
-  "google/gemini-2.5-flash",
-  "amazon/nova-micro-v1",
+  "openai/gpt-4.1-mini",
+  "xai/grok-4.1-fast-non-reasoning",
 ];
 
 export const CURATED_MODELS = [
   {
-    id: "openai/gpt-4o-mini",
-    label: "GPT 4o Mini",
+    id: "openai/gpt-4.1-mini",
+    label: "GPT 4.1 Mini",
     provider: "OpenAI",
     roleHint: "Pragmatic generalist",
   },
   {
-    id: "google/gemini-2.5-flash",
-    label: "Gemini 2.5 Flash",
-    provider: "Google",
-    roleHint: "Fast structured thinker",
+    id: "xai/grok-4.1-fast-non-reasoning",
+    label: "Grok 4.1 Fast Non-Reasoning",
+    provider: "xAI",
+    roleHint: "Fast current-events analyst",
   },
   {
     id: "amazon/nova-micro-v1",
@@ -76,6 +75,19 @@ export const CURATED_MODELS = [
   },
 ];
 
+export const SUMMARIZER_MODEL = {
+  id: "openai/gpt-4o-mini",
+  label: "GPT 4o Mini",
+  provider: "OpenAI",
+  roleHint: "Final debate summarizer",
+};
+
+const CURATED_MODEL_IDS = new Set(CURATED_MODELS.map((model) => model.id));
+
+export function filterSupportedParticipantModels(models = []) {
+  return [...new Set(models)].filter((model) => CURATED_MODEL_IDS.has(model));
+}
+
 export const discussionModeSchema = z.enum(["regular", "auditable"]);
 
 export const createDiscussionSchema = z.object({
@@ -86,7 +98,8 @@ export const createDiscussionSchema = z.object({
     .array(z.string().trim().min(3))
     .min(MODEL_LIMITS.min)
     .max(MODEL_LIMITS.max)
-    .refine((models) => new Set(models).size === models.length, "Models must be unique."),
+    .refine((models) => new Set(models).size === models.length, "Models must be unique.")
+    .refine((models) => models.every((model) => CURATED_MODEL_IDS.has(model)), "Every participant model must be available in the current model catalog."),
   rounds: z.number().int().min(ROUND_LIMITS.min).max(ROUND_LIMITS.max),
   tools: toolAccessSchema,
 });
@@ -128,28 +141,33 @@ export const listConversationsQuerySchema = z.object({
     .default(CONVERSATION_HISTORY_LIMITS.default),
 });
 
+const nullableModelDefault = (schema) => z.preprocess((value) => value === null ? undefined : value, schema);
+const modelString = () => nullableModelDefault(z.string().default(""));
+const modelStringArray = () => nullableModelDefault(z.array(z.string()).default([]));
+const modelBoolean = (defaultValue = false) => nullableModelDefault(z.boolean().default(defaultValue));
+
 export const turnPayloadSchema = z.object({
-  refrained: z.boolean().default(false),
-  position: z.string().default(""),
-  claims: z
-    .array(
+  refrained: modelBoolean(),
+  position: modelString(),
+  claims: nullableModelDefault(
+    z.array(
       z.object({
         id: z.string().min(1),
         text: z.string().min(1),
-        confidence: z.enum(["low", "medium", "high"]).default("medium"),
+        confidence: nullableModelDefault(z.enum(["low", "medium", "high"]).default("medium")),
       }),
-    )
-    .default([]),
-  assumptions: z.array(z.string()).default([]),
-  uncertainties: z.array(z.string()).default([]),
-  risks: z.array(z.string()).default([]),
-  openQuestions: z.array(z.string()).default([]),
-  challengedClaimIds: z.array(z.string()).default([]),
-  strongestDisagreement: z.string().default(""),
-  retainedDissent: z.string().default(""),
-  newInsight: z.string().default(""),
-  changedPosition: z.boolean().default(false),
-  changeReason: z.string().default(""),
+    ).default([]),
+  ),
+  assumptions: modelStringArray(),
+  uncertainties: modelStringArray(),
+  risks: modelStringArray(),
+  openQuestions: modelStringArray(),
+  challengedClaimIds: modelStringArray(),
+  strongestDisagreement: modelString(),
+  retainedDissent: modelString(),
+  newInsight: modelString(),
+  changedPosition: modelBoolean(),
+  changeReason: modelString(),
 });
 
 export const regularTurnPayloadSchema = z.object({

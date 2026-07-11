@@ -6,6 +6,30 @@ import { GuestAccessService } from "../services/guest-access.js";
 import { MeshGateway } from "../services/mesh-client.js";
 
 describe("discussion routes", () => {
+  it("returns participant models separately from the configured summarizer", async () => {
+    const store = new MemoryStore();
+    const meshGateway = new MeshGateway({ fake: true });
+    const app = await buildApp({
+      store,
+      orchestrator: new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 }),
+    });
+
+    try {
+      const response = await app.inject({ method: "GET", url: "/api/models" });
+      const payload = response.json();
+      expect(payload.models.map((model) => model.id)).toEqual(expect.arrayContaining([
+        "openai/gpt-4.1-mini",
+        "xai/grok-4.1-fast-non-reasoning",
+      ]));
+      expect(payload.models.map((model) => model.id)).not.toContain("anthropic/claude-3-haiku");
+      expect(payload.models.map((model) => model.id)).not.toContain("openai/gpt-4o-mini");
+      expect(payload.models.map((model) => model.id)).not.toContain("google/gemini-2.5-flash");
+      expect(payload.summarizer).toMatchObject({ id: "openai/gpt-4o-mini", label: "GPT 4o Mini" });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("keeps signed-in conversations inside their owner's persistent store", async () => {
     const guestStore = new MemoryStore();
     const savedStore = new MemoryStore();
@@ -63,7 +87,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Which MVP direction should our hackathon team choose for the auditable AI room?",
         context: "Judges care about uniqueness, polish, completeness, and real-world utility.",
-        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1", "google/gemini-2.5-flash"],
+        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1", "xai/grok-4.1-fast-non-reasoning"],
         rounds: 1,
       },
     });
@@ -103,7 +127,7 @@ describe("discussion routes", () => {
         question: "Which MVP direction should our hackathon team choose for a fun council debate?",
         context: "Judges care about uniqueness and polish.",
         mode: "regular",
-        models: ["openai/gpt-4o-mini", "mistral/mistral-large-3-675b-instruct"],
+        models: ["openai/gpt-4.1-mini", "mistral/mistral-large-3-675b-instruct"],
         rounds: 1,
       },
     });
@@ -121,7 +145,8 @@ describe("discussion routes", () => {
     expect(snapshot.turns).toHaveLength(4);
     expect(snapshot.turns.every((turn) => turn.payload.text === turn.content)).toBe(true);
     expect(snapshot.turns.some((turn) => turn.payload.claims)).toBe(false);
-    expect(snapshot.brief.payload.outcome).toContain("The debate converged");
+    expect(snapshot.brief.payload.outcome).toContain("**Council conclusion**");
+    expect(snapshot.brief.payload.outcome).toContain("**Discussion summary**");
     expect(snapshot.brief.payload.agreements).toEqual([]);
     expect(snapshot.brief.payload.invalidItems).toEqual([]);
     await app.close();
@@ -155,7 +180,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Can Compare drive every stage of this diagnostic debate?",
         mode: "regular",
-        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
         rounds: 1,
       },
     });
@@ -169,11 +194,12 @@ describe("discussion routes", () => {
     await app.close();
   });
 
-  it("uses tool-capable calls instead of Compare when Internet access is enabled", async () => {
+  it("uses tool-capable participant calls and summarizes their completed turns without another search", async () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });
     const compareInitial = vi.spyOn(meshGateway, "compareInitial");
     const streamWithTools = vi.spyOn(meshGateway, "streamWithTools");
+    const streamJson = vi.spyOn(meshGateway, "streamJson");
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway, retentionHours: 24 });
     const app = await buildAuthenticatedTestApp({ store, orchestrator, meshGateway });
 
@@ -182,7 +208,7 @@ describe("discussion routes", () => {
       url: "/api/discussions",
       payload: {
         question: "What current evidence should our team consider?",
-        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
         rounds: 1,
         tools: { internet: true },
       },
@@ -192,7 +218,8 @@ describe("discussion routes", () => {
 
     expect(snapshot.discussion.tools).toEqual({ internet: true });
     expect(compareInitial).not.toHaveBeenCalled();
-    expect(streamWithTools).toHaveBeenCalledTimes(5);
+    expect(streamWithTools).toHaveBeenCalledTimes(4);
+    expect(streamJson).toHaveBeenCalledTimes(1);
     await app.close();
   });
 
@@ -217,7 +244,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Can this discussion stop without showing aborted model failures?",
         mode: "regular",
-        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
         rounds: 1,
       },
     });
@@ -258,7 +285,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Which MVP direction should our team choose first?",
         context: "Keep answers concise.",
-        models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
         rounds: 1,
       },
     });
@@ -271,7 +298,7 @@ describe("discussion routes", () => {
       payload: {
         question: "How should we refine that MVP direction?",
         context: "Keep answers concise.",
-        models: ["google/gemini-2.5-flash", "mistral/mistral-large-3-675b-instruct"],
+        models: ["deepseek/deepseek-chat", "mistral/mistral-large-3-675b-instruct"],
         rounds: 1,
       },
     });
@@ -279,11 +306,13 @@ describe("discussion routes", () => {
     const secondSnapshot = await app.inject({ method: "GET", url: `/api/discussions/${secondId}` });
 
     expect(secondSnapshot.json().discussion.models).toEqual([
-      "google/gemini-2.5-flash",
+      "deepseek/deepseek-chat",
       "mistral/mistral-large-3-675b-instruct",
     ]);
-    expect(secondSnapshot.json().discussion.context).toContain("openai/gpt-4o-mini");
-    expect(secondSnapshot.json().discussion.context).toContain("amazon/nova-micro-v1");
+    expect(secondSnapshot.json().discussion.context).toContain("GPT 4.1 Mini");
+    expect(secondSnapshot.json().discussion.context).toContain("Nova Micro");
+    expect(secondSnapshot.json().discussion.context).not.toContain("openai/gpt-4.1-mini");
+    expect(secondSnapshot.json().discussion.context).not.toContain("amazon/nova-micro-v1");
 
     await waitForDiscussion(app, secondId, "completed");
     const thirdResponse = await app.inject({
@@ -292,7 +321,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Which detail should we validate next?",
         context: "Keep answers concise.",
-        models: ["google/gemini-2.5-flash", "mistral/mistral-large-3-675b-instruct"],
+        models: ["deepseek/deepseek-chat", "mistral/mistral-large-3-675b-instruct"],
         rounds: 1,
       },
     });

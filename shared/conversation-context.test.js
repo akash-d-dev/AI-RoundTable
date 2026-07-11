@@ -23,8 +23,8 @@ describe("appendDiscussionToContext", () => {
 
     expect(context).toContain("Existing context.");
     expect(context).toContain("User: Which language should I learn?");
-    expect(context).toContain("GPT Mini: Try JavaScript first.");
-    expect(context).toContain("Gemini: Python is a strong choice.");
+    expect(context).toContain("GPT 4o Mini: Try JavaScript first.");
+    expect(context).toContain("Gemini 2.5 Flash: Python is a strong choice.");
     expect(context).toContain("Claims: Its ecosystem is broad.");
     expect(context).toContain("Risks: It may not suit every role.");
     expect(context).not.toContain("This operation was aborted");

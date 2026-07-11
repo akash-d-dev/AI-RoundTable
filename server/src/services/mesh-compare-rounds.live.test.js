@@ -81,7 +81,7 @@ describe.skipIf(!live)("live Mesh Compare rounds", () => {
       question: "Recommend one programming language for an experienced Node.js developer to learn next.",
       context: "Keep every response concise.",
       mode: "regular",
-      models: ["openai/gpt-4o-mini", "amazon/nova-micro-v1"],
+      models: DEFAULT_MODELS.slice(0, 2),
       rounds: 1,
       tools: { internet: false },
     });

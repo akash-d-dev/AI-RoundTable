@@ -5,6 +5,7 @@ import {
   buildRegularDebateMessages,
   buildRegularRoundZeroMessages,
   buildRoundZeroMessages,
+  isRegularRefrainResponse,
   isRefrainResponse,
   REFRAIN_TOKEN,
 } from "../prompts/participant.js";
@@ -37,7 +38,7 @@ export class DiscussionOrchestrator {
           timeoutMs: config.internetSearchTimeoutMs,
         }),
     });
-    this.organizer = new OrganizerService(meshGateway, this.toolCallingService);
+    this.organizer = new OrganizerService(meshGateway);
     this.contextCompaction = new ContextCompactionService({
       store,
       meshGateway,
@@ -302,7 +303,7 @@ export class DiscussionOrchestrator {
       await this.store.addEvent(discussionId, "brief_fallback", { error: organizerError });
     }
     this.throwIfStopped(discussionId, signal);
-    const brief = annotateEarlyCompletion(generatedBrief, completionReason, endedAtRound);
+    const brief = annotateEarlyCompletion(generatedBrief, completionReason, endedAtRound, discussion.mode);
     const savedBrief = await this.store.saveBrief(discussionId, "completed", brief);
     this.activeBriefStreams.delete(discussionId);
     this.throwIfStopped(discussionId, signal);
@@ -340,12 +341,14 @@ export class DiscussionOrchestrator {
                   question: discussion.question,
                   context: discussion.context,
                   model: shortModelName(model),
+                  participantCount: discussion.models.length,
                   internetEnabled: true,
                 })
               : buildRoundZeroMessages({
                   question: discussion.question,
                   context: discussion.context,
                   alias: shortModelName(model),
+                  participantCount: discussion.models.length,
                   internetEnabled: true,
                 });
           try {
@@ -392,11 +395,13 @@ export class DiscussionOrchestrator {
             question: discussion.question,
             context: discussion.context,
             model: "each selected model",
+            participantCount: discussion.models.length,
           })
         : buildRoundZeroMessages({
             question: discussion.question,
             context: discussion.context,
             alias: "independent participant",
+            participantCount: discussion.models.length,
           });
       assertPromptFits(messages, discussion.mode);
       rows = await compare({
@@ -437,7 +442,9 @@ export class DiscussionOrchestrator {
                 question: discussion.question,
                 context: discussion.context,
                 model: shortModelName(model),
+                participantCount: discussion.models.length,
                 round,
+                remainingRounds: discussion.rounds - round,
                 priorTurns: completedTurns,
                 internetEnabled: Boolean(discussion.tools?.internet),
               })
@@ -445,6 +452,7 @@ export class DiscussionOrchestrator {
                 question: discussion.question,
                 context: discussion.context,
                 alias: shortModelName(model),
+                participantCount: discussion.models.length,
                 round,
                 remainingRounds: discussion.rounds - round,
                 ownTurns: completedTurns.filter((turn) => turn.model === model),
@@ -486,7 +494,9 @@ export class DiscussionOrchestrator {
 
   async recordTurn({ id = randomUUID(), discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal, status }) {
     if (this.isStopped(discussionId, signal)) return null;
-    const refrained = !error && round > 0 && isRefrainResponse(content);
+    const refrained = !error && round > 0 && (
+      mode === "regular" ? isRegularRefrainResponse(content) : isRefrainResponse(content)
+    );
     const payload = error
       ? {}
       : refrained
@@ -702,8 +712,8 @@ function didAllAgentsRefrain(turns, modelCount) {
   return turns.length === modelCount && turns.every((turn) => turn?.status === "completed" && turn.payload?.refrained);
 }
 
-function annotateEarlyCompletion(brief, completionReason, endedAtRound) {
-  if (completionReason !== "all_agents_refrained") return brief;
+function annotateEarlyCompletion(brief, completionReason, endedAtRound, mode) {
+  if (mode === "regular" || completionReason !== "all_agents_refrained") return brief;
   const note = `Debate ended early in round ${endedAtRound} because every agent refrained from speaking.`;
   return { ...brief, outcome: [note, brief.outcome].filter(Boolean).join("\n\n") };
 }
@@ -726,8 +736,13 @@ function publicLiveTurn(draft) {
 }
 
 function refrainSafeContent(content) {
-  const candidate = content.trim().toUpperCase();
-  if (REFRAIN_TOKEN.startsWith(candidate)) return "";
+  const candidate = content.trimStart();
+  const upperCandidate = candidate.toUpperCase();
+  if (REFRAIN_TOKEN.startsWith(upperCandidate)) return "";
+  if (upperCandidate.startsWith(REFRAIN_TOKEN)) {
+    const suffix = candidate.slice(REFRAIN_TOKEN.length);
+    if (suffix === "" || /^\s/.test(suffix)) return "";
+  }
   return content;
 }
 

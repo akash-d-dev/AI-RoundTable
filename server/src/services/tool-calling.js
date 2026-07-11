@@ -67,7 +67,6 @@ export class ToolCallingService {
     const nextMessages = [...messages];
     let searchesUsed = 0;
     let toolsAllowed = true;
-    let streamedContent = "";
 
     while (true) {
       assertPromptFits(nextMessages, mode);
@@ -82,10 +81,9 @@ export class ToolCallingService {
         onDelta,
       });
       const toolCalls = response.toolCalls ?? [];
-      streamedContent += response.content ?? "";
 
       if (!toolsAllowed || toolCalls.length === 0) {
-        return streamedContent;
+        return response.content ?? "";
       }
 
       nextMessages.push({
@@ -199,8 +197,9 @@ function compareSearchContext(searchResult) {
   return {
     role: "system",
     content: [
-      "The server supplied these Internet search results for the user's question.",
-      "Treat them as evidence rather than truth. Use source URLs for claims that rely on them.",
+      "The server supplied Internet search evidence for the current debate question.",
+      "Use only results relevant to the question. Do not dump or summarize the result set as a separate topic.",
+      "Treat results as evidence rather than truth. Use source URLs for claims that rely on them.",
       JSON.stringify(searchResult),
     ].join("\n\n"),
   };

@@ -5,6 +5,7 @@ import {
   chatReducer,
   createChatState,
   mergeHistoryPage,
+  normalizeParticipantSelection,
   resetWorkspace,
   failOptimisticExchange,
   startOptimisticExchange,
@@ -12,6 +13,23 @@ import {
 } from "./chat-state.js";
 
 describe("chat state", () => {
+  it("removes hidden legacy models and restores a valid visible selection", () => {
+    expect(normalizeParticipantSelection([
+      "openai/gpt-4o-mini",
+      "google/gemini-2.5-flash",
+      "openai/gpt-4.1-mini",
+      "xai/grok-4.1-fast-non-reasoning",
+    ])).toEqual([
+      "openai/gpt-4.1-mini",
+      "xai/grok-4.1-fast-non-reasoning",
+    ]);
+
+    expect(normalizeParticipantSelection(["openai/gpt-4.1-mini"])).toEqual([
+      "openai/gpt-4.1-mini",
+      "xai/grok-4.1-fast-non-reasoning",
+    ]);
+  });
+
   it("starts on a blank regular workspace with isolated modes", () => {
     const state = createChatState();
 
@@ -28,7 +46,7 @@ describe("chat state", () => {
       conversationId: "conversation-1",
       input: "draft",
       rounds: 4,
-      selectedModels: ["model-a", "model-b"],
+      selectedModels: ["amazon/nova-micro-v1", "deepseek/deepseek-chat"],
       toolAccess: { internet: true },
     };
 
@@ -37,7 +55,7 @@ describe("chat state", () => {
       conversationId: null,
       input: "",
       rounds: 4,
-      selectedModels: ["model-a", "model-b"],
+      selectedModels: ["amazon/nova-micro-v1", "deepseek/deepseek-chat"],
       toolAccess: { internet: true },
     });
   });
@@ -49,14 +67,14 @@ describe("chat state", () => {
     };
     const snapshot = {
       conversation: { id: "conversation-1", baseContext: "saved context" },
-      exchanges: [{ discussion: { models: ["a", "b"], rounds: 3, tools: { internet: true } } }],
+      exchanges: [{ discussion: { models: ["amazon/nova-micro-v1", "deepseek/deepseek-chat"], rounds: 3, tools: { internet: true } } }],
     };
 
     expect(applyConversationSnapshot(workspace, snapshot)).toMatchObject({
       conversationId: "conversation-1",
       context: "profile context",
       rounds: 3,
-      selectedModels: ["a", "b"],
+      selectedModels: ["amazon/nova-micro-v1", "deepseek/deepseek-chat"],
       toolAccess: { internet: true },
     });
   });

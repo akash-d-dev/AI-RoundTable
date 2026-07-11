@@ -1,6 +1,7 @@
 import { MeshAPI } from "meshapi-node-sdk";
 import { config } from "../config.js";
 import { PROMPT_LIMITS } from "../../../shared/contracts.js";
+import { shortModelName } from "../../../shared/model-labels.js";
 import { safeJsonParse } from "./json.js";
 
 export class MeshGateway {
@@ -434,10 +435,10 @@ function fakeRegularInitialTurns(models) {
 
 function fakeCompletion(model, messages) {
   const last = safeJsonParse(messages.at(-1)?.content, {});
-  if (last.task === "Initial independent answer") {
+  if (!Array.isArray(last.turns) && !Array.isArray(last.peerTurns)) {
     return fakeInitialTurns([model])[0].content;
   }
-  if (last.task?.includes("Critique")) {
+  if (Array.isArray(last.peerTurns)) {
     return JSON.stringify({
       position: "Keep the product centered on auditable decisions, with dissent preserved in the final brief.",
       claims: [
@@ -509,12 +510,11 @@ function fakeCompletion(model, messages) {
 }
 
 function fakeRegularCompletion(model, messages) {
-  const transcript = messages.at(-1)?.content ?? "";
-  if (transcript.includes("Debate transcript:")) {
-    return "The debate converged on a narrow, polished workflow with a visible technical edge. The models disagreed on how much breadth to sacrifice, but all treated a crisp first-minute experience as the deciding factor.";
+  if (messages[0]?.content?.includes("AI Council recorder and synthesizer")) {
+    return "**Council conclusion**\n\nThe council converged on a narrow, polished workflow with a visible technical edge.\n\n**Discussion summary**\n\nThe models weighed focus against breadth. They agreed that the first-minute experience must demonstrate the differentiator clearly, while preserving a focused story instead of presenting infrastructure for its own sake.";
   }
 
-  return `${model} pushes the group to make the trade-off explicit: a focused story wins, but the differentiator has to be visible enough that it does not feel like infrastructure homework.`;
+  return `${shortModelName(model)} pushes the group to make the trade-off explicit: a focused story wins, but the differentiator has to be visible enough that it does not feel like infrastructure homework.`;
 }
 
 function maxTokensForMode(mode) {

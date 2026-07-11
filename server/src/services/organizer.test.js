@@ -15,13 +15,27 @@ describe("organizer prompts", () => {
   };
 
   it("uses navbar model names in regular and auditable transcripts", () => {
-    const regular = buildRegularOrganizerMessages({ question: "Choose.", context: "", turns: [turn] });
-    const auditable = buildOrganizerMessages({ question: "Choose.", context: "", turns: [turn] });
+    const context = "Persistent user background:\nThe user is a backend engineer.";
+    const regular = buildRegularOrganizerMessages({ question: "Choose.", context, turns: [turn] });
+    const auditable = buildOrganizerMessages({ question: "Choose.", context, turns: [turn] });
 
-    expect(regular[1].content).toContain("GPT Mini (round 0)");
-    expect(auditable[1].content).toContain('"model":"GPT Mini"');
+    expect(regular[1].content).toContain("GPT 4o Mini (round 0)");
+    expect(auditable[1].content).toContain('"model":"GPT 4o Mini"');
     expect(regular[1].content).not.toContain("openai/gpt-4o-mini");
     expect(auditable[1].content).not.toContain("Atlas");
+    expect(regular[0].content).toContain("AI Council recorder and synthesizer");
+    expect(regular[0].content).toContain("transcript is the only source of truth");
+    expect(regular[0].content).toContain("State the answer as the council's conclusion");
+    expect(regular[0].content).toContain("**Council conclusion** and **Discussion summary**");
+    expect(regular[0].content).toContain("shortest complete response");
+    expect(regular[1].content).not.toContain("background_memory");
+    expect(regular[1].content).not.toContain("backend engineer");
+    expect(regular[1].content.indexOf("council_question")).toBeLessThan(regular[1].content.indexOf("debate_transcript"));
+    expect(regular[1].content).toContain("Produce a faithful final council synthesis");
+    const auditableInput = JSON.parse(auditable[1].content);
+    expect(auditableInput.backgroundMemory).toContain("backend engineer");
+    expect(auditableInput).not.toHaveProperty("context");
+    expect(auditableInput.question).toBe("Choose.");
   });
 });
 
@@ -74,13 +88,13 @@ describe("fallbackBriefFromTurns", () => {
       ],
     });
 
-    expect(brief.outcome).toContain("GPT Mini: Latest view");
+    expect(brief.outcome).toContain("GPT 4o Mini: Latest view");
     expect(brief.outcome).not.toContain("openai/gpt-4o-mini");
     expect(brief.assumptions).toEqual([
-      { title: "Assumption from GPT Mini", text: "Old assumption", sourceTurnIds: ["turn-a"] },
-      { title: "Assumption from GPT Mini", text: "Current assumption", sourceTurnIds: ["turn-b"] },
+      { title: "Assumption from GPT 4o Mini", text: "Old assumption", sourceTurnIds: ["turn-a"] },
+      { title: "Assumption from GPT 4o Mini", text: "Current assumption", sourceTurnIds: ["turn-b"] },
     ]);
-    expect(brief.unresolvedQuestions).toEqual([{ title: "Open question from GPT Mini", text: "What is the budget?", sourceTurnIds: ["turn-b"] }]);
+    expect(brief.unresolvedQuestions).toEqual([{ title: "Open question from GPT 4o Mini", text: "What is the budget?", sourceTurnIds: ["turn-b"] }]);
   });
 });
 
@@ -113,5 +127,49 @@ describe("OrganizerService regular mode", () => {
     expect(brief.outcome).toBe("The group favors a narrow, polished launch.");
     expect(brief.agreements).toEqual([]);
     expect(brief.invalidItems).toEqual([]);
+  });
+});
+
+describe("OrganizerService auditable mode", () => {
+  const discussion = {
+    mode: "auditable",
+    question: "Which option wins?",
+    context: "",
+    tools: { internet: true },
+  };
+  const turns = [{
+    id: "turn-a",
+    model: "openai/gpt-4o-mini",
+    round: 0,
+    phase: "independent",
+    status: "completed",
+    payload: { position: "Choose A." },
+    content: "Choose A.",
+  }];
+
+  it("rejects invalid organizer JSON so the orchestrator can use its source-linked fallback", async () => {
+    const organizer = new OrganizerService({ completeJson: async () => "not valid JSON" });
+
+    await expect(organizer.createBrief({ discussion, turns })).rejects.toThrow("Organizer returned invalid JSON");
+  });
+
+  it("summarizes completed turns without running another Internet search", async () => {
+    const completeJson = async () => JSON.stringify({
+      outcome: "Choose A.",
+      agreements: [{ title: "Choice", text: "A wins.", sourceTurnIds: ["turn-a"] }],
+      disagreements: [],
+      tradeOffs: [],
+      assumptions: [],
+      unresolvedQuestions: [],
+      opinionChanges: [],
+    });
+    const toolCallingService = {
+      stream: async () => {
+        throw new Error("Organizer must not search again.");
+      },
+    };
+    const organizer = new OrganizerService({ completeJson }, toolCallingService);
+
+    await expect(organizer.createBrief({ discussion, turns })).resolves.toMatchObject({ outcome: "Choose A." });
   });
 });

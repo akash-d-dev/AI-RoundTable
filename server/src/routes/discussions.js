@@ -6,7 +6,9 @@ import {
   listConversationsQuerySchema,
   renameConversationSchema,
   startConversationSchema,
+  SUMMARIZER_MODEL,
 } from "../../../shared/contracts.js";
+import { modelProvider, shortModelName } from "../../../shared/model-labels.js";
 import { config } from "../config.js";
 import { calculateMeshHits, GuestAccessError } from "../services/guest-access.js";
 import { guestAccessErrorPayload, guestAccessUnavailable } from "./access.js";
@@ -98,6 +100,14 @@ export async function discussionRoutes(app, {
 
   app.get("/models", async () => ({
     models: CURATED_MODELS,
+    summarizer: config.organizerModel === SUMMARIZER_MODEL.id
+      ? SUMMARIZER_MODEL
+      : {
+          id: config.organizerModel,
+          label: shortModelName(config.organizerModel),
+          provider: modelProvider(config.organizerModel),
+          roleHint: "Final debate summarizer",
+        },
     executionMode: config.meshCompareDemo ? "compare-demo" : "standard",
   }));
 

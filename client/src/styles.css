@@ -23,7 +23,7 @@
   color: rgb(var(--color-text-primary));
   background: rgb(var(--color-canvas));
   /* Anthropic Sans is used when it is installed, with a close system-safe fallback stack. */
-  font-family: "Anthropic Sans", "Inter", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Anthropic Sans", "Inter Variable", "Inter", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   font-size: 14px;
@@ -90,4 +90,57 @@ textarea {
 
 .composer-scrollbar:hover::-webkit-scrollbar-thumb {
   background: rgb(148 163 184);
+}
+
+/* Keep chat history slightly roomier than the main content without making it feel oversized. */
+.conversation-sidebar {
+  width: 291px;
+}
+
+.conversation-sidebar .text-sm {
+  font-size: 0.91875rem;
+}
+
+.conversation-sidebar .text-xs {
+  font-size: 0.7875rem;
+}
+
+.conversation-sidebar .text-\[11px\] {
+  font-size: 11.55px;
+}
+
+.conversation-sidebar-content {
+  padding: 12.6px;
+}
+
+.conversation-sidebar-content > button {
+  min-height: 41px;
+  padding-top: 10.5px;
+  padding-bottom: 10.5px;
+}
+
+.conversation-sidebar-content nav {
+  margin-top: 8.4px;
+}
+
+.conversation-sidebar-content nav > .space-y-1 {
+  gap: 0;
+}
+
+.conversation-sidebar-content nav > .space-y-1 > * + * {
+  margin-top: 4.2px;
+}
+
+.conversation-sidebar-content nav > .space-y-1 > div > button:first-child {
+  padding: 10.5px 12.6px;
+}
+
+.conversation-sidebar-content [data-chat-actions] {
+  margin-right: 4.2px;
+  margin-top: 8.4px;
+}
+
+.conversation-sidebar-content [data-chat-actions] > button {
+  width: 33.6px;
+  height: 33.6px;
 }

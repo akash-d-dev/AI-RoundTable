@@ -12,8 +12,8 @@ export function buildConversationHistory({ memory, exchanges, compactedThroughEx
 export function buildExchangeContext({ baseContext, memory, exchanges, compactedThroughExchange = 0 }) {
   const history = buildConversationHistory({ memory, exchanges, compactedThroughExchange });
   return [
-    baseContext ? `User context:\n${baseContext}` : "",
-    history ? `Conversation history:\n${history}` : "",
+    baseContext ? `Persistent user background:\n${baseContext}` : "",
+    history ? `Prior conversation memory:\n${history}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

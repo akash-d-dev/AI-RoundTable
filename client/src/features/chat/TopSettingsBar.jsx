@@ -5,11 +5,11 @@ import { shortModelName } from "./model-labels.js";
 export function TopSettingsBar({
   mode,
   onModeChange,
-  models,
+  summarizer,
+  // still needed to compute the Mesh-hit estimate; model/round *selection*
+  // moved into the Composer's ModelPicker.
   selectedModels,
-  onToggleModel,
   rounds,
-  onRoundsChange,
   context,
   onContextChange,
   isContextSaving,
@@ -39,40 +39,17 @@ export function TopSettingsBar({
         </div>
 
         <div className="order-3 col-span-2 flex flex-wrap items-center justify-center gap-2 text-[14.5px] md:order-none md:col-span-1">
-          <span className="font-semibold text-tertiary">Models</span>
-          {models.map((model) => {
-            const active = selectedModels.includes(model.id);
-            return (
-              <button
-                key={model.id}
-                type="button"
-                disabled={isLocked}
-                onClick={() => onToggleModel(model.id)}
-                className={`focus-ring rounded-full border px-3.5 py-[5px] font-semibold transition ${
-                  active ? "border-mesh bg-indigo-50 text-mesh dark:bg-indigo-950/50 dark:text-indigo-300" : "border-line bg-elevated text-secondary hover:bg-subtle"
-                } disabled:cursor-not-allowed disabled:opacity-60`}
-                title={`${model.label} · ${model.provider}`}
+          {summarizer ? (
+            <>
+              <span className="font-semibold text-tertiary">Summarizer</span>
+              <span
+                className="rounded-full border border-line bg-subtle px-3.5 py-[5px] font-semibold text-secondary"
+                title={`${summarizer.label} · ${summarizer.provider} · fixed final summarizer`}
               >
-                {shortModelName(model)}
-              </button>
-            );
-          })}
-
-          <label className="flex items-center gap-1.5 rounded-full border border-line bg-elevated px-3.5 py-[5px] font-semibold text-secondary">
-            Rounds
-            <select
-              className="focus-ring rounded bg-transparent text-sm font-bold text-primary"
-              disabled={isLocked}
-              value={rounds}
-              onChange={(event) => onRoundsChange(Number(event.target.value))}
-            >
-              {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
+                {shortModelName(summarizer)}
+              </span>
+            </>
+          ) : null}
 
           <span className="rounded-full bg-subtle px-3.5 py-[5px] font-bold text-secondary" title="Estimated Mesh API calls for this chat">
             Mesh hits: {meshCalls}

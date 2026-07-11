@@ -4,6 +4,7 @@ import {
   buildRegularDebateMessages,
   buildRegularRoundZeroMessages,
   buildRoundZeroMessages,
+  isRegularRefrainResponse,
   isRefrainResponse,
 } from "./participant.js";
 
@@ -13,15 +14,20 @@ describe("regular participant prompts", () => {
       question: "Which launch strategy should our team choose?",
       context: "We have one week.",
       model: "openai/gpt-4o-mini",
+      participantCount: 3,
     });
 
-    expect(messages[0].content).toContain("Answer freely");
+    expect(messages[0].content).toContain("one of 3 participants");
+    expect(messages[0].content).toContain("not directly to the user");
+    expect(messages[0].content).toContain("shortest complete response");
     expect(messages[0].content).toContain("No JSON");
     expect(messages[1].content).not.toContain("requiredShape");
     expect(messages[1].content).not.toContain("claims");
+    expect(messages[1].content).toContain("<background_memory>\nWe have one week.\n</background_memory>");
+    expect(messages[1].content.indexOf("background_memory")).toBeLessThan(messages[1].content.indexOf("Question:"));
     expect(messages[0].content).not.toContain("[[REFRAIN]]");
     expect(messages[0].content).toContain("substantive opening position");
-    expect(messages[0].content).toContain("under 700 words");
+    expect(messages[0].content).not.toContain("under 700 words");
   });
 
   it("includes prior debate turns with navbar model names", () => {
@@ -29,7 +35,9 @@ describe("regular participant prompts", () => {
       question: "Which launch strategy should our team choose?",
       context: "",
       model: "mistral/mistral-large-3-675b-instruct",
+      participantCount: 3,
       round: 1,
+      remainingRounds: 2,
       priorTurns: [
         {
           model: "openai/gpt-4o-mini",
@@ -39,32 +47,50 @@ describe("regular participant prompts", () => {
       ],
     });
 
-    expect(messages[1].content).toContain("GPT Mini (round 0)");
+    expect(messages[1].content).toContain("GPT 4o Mini (round 0)");
     expect(messages[1].content).not.toContain("openai/gpt-4o-mini");
     expect(messages[1].content).toContain("Choose a narrow workflow.");
     expect(messages[1].content).not.toContain("turnId");
     expect(messages[0].content).toContain("[[REFRAIN]]");
-    expect(messages[0].content).toContain("under 700 words");
+    expect(messages[0].content).toContain("Address peers by their displayed model names");
+    expect(messages[0].content).toContain("ask pointed questions");
+    expect(messages[0].content).toContain("Answer direct questions addressed to you");
+    expect(messages[0].content).toContain("acknowledge material agreements");
+    expect(messages[0].content).toContain("everyone can refrain next round if consensus holds");
+    expect(messages[0].content).toContain("If every model refrains in the same round");
+    expect(messages[0].content).toContain("skips only this turn");
+    expect(messages[0].content).not.toContain("under 700 words");
   });
 
-  it("recognizes only a standalone refrain token, case-insensitively", () => {
+  it("keeps auditable refrain parsing strict", () => {
     expect(isRefrainResponse("  [[refrain]]\n")).toBe(true);
+    expect(isRefrainResponse("[[REFRAIN]]\nReason")).toBe(false);
     expect(isRefrainResponse("I choose [[REFRAIN]] for now.")).toBe(false);
     expect(isRefrainResponse("REFRAIN")).toBe(false);
+  });
+
+  it("recognizes a regular refrain token at the start and tolerates trailing provider text", () => {
+    expect(isRegularRefrainResponse("  [[refrain]]\n")).toBe(true);
+    expect(isRegularRefrainResponse("[[REFRAIN]]\n\n(Note: consensus reached.)")).toBe(true);
+    expect(isRegularRefrainResponse("[[REFRAIN]] trailing explanation")).toBe(true);
+    expect(isRegularRefrainResponse("I suggest [[REFRAIN]] next round.")).toBe(false);
+    expect(isRegularRefrainResponse("[[REFRAIN]]later")).toBe(false);
+    expect(isRegularRefrainResponse("REFRAIN")).toBe(false);
   });
 
   it("uses navbar model names for auditable peer turns", () => {
     const messages = buildCritiqueMessages({
       question: "Choose.",
       context: "",
-      alias: "GPT Mini",
+      alias: "GPT 4o Mini",
+      participantCount: 2,
       round: 1,
       remainingRounds: 1,
       ownTurns: [],
       peerTurns: [{ id: "turn-1", model: "google/gemini-2.5-flash", alias: "Beacon", round: 0, content: "Choose B." }],
     });
 
-    expect(messages[1].content).toContain('"model":"Gemini"');
+    expect(messages[1].content).toContain('"model":"Gemini 2.5 Flash"');
     expect(messages[1].content).not.toContain("Beacon");
     expect(messages[1].content).not.toContain("google/gemini-2.5-flash");
   });
@@ -72,11 +98,12 @@ describe("regular participant prompts", () => {
 
 describe("auditable participant prompts", () => {
   it("keeps round zero mandatory and enables temporary refrain in critique rounds", () => {
-    const opening = buildRoundZeroMessages({ question: "Choose.", context: "", alias: "Atlas" });
+    const opening = buildRoundZeroMessages({ question: "Choose.", context: "", alias: "Atlas", participantCount: 2 });
     const critique = buildCritiqueMessages({
       question: "Choose.",
-      context: "",
+      context: "Persistent user background:\nThe user is a backend engineer.",
       alias: "Atlas",
+      participantCount: 2,
       round: 1,
       remainingRounds: 1,
       ownTurns: [],
@@ -85,7 +112,14 @@ describe("auditable participant prompts", () => {
 
     expect(opening[0].content).not.toContain("[[REFRAIN]]");
     expect(opening[0].content).toContain("substantive opening position");
+    expect(opening[0].content).toContain("not directly to the user");
     expect(critique[0].content).toContain("[[REFRAIN]]");
     expect(critique[0].content).toContain("reconsider speaking in every later round");
+    expect(critique[0].content).toContain("Do not summarize the memory");
+    expect(critique[0].content).toContain("Keep irrelevant structured fields empty");
+    const critiqueInput = JSON.parse(critique[1].content);
+    expect(critiqueInput.backgroundMemory).toContain("backend engineer");
+    expect(critiqueInput).not.toHaveProperty("context");
+    expect(critiqueInput.question).toBe("Choose.");
   });
 });

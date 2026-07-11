@@ -11,8 +11,8 @@ const USER_ONE_HEADERS = { "x-test-user": "user-one", "x-real-ip": GUEST_IP };
 const USER_TWO_HEADERS = { "x-test-user": "user-two", "x-real-ip": GUEST_IP };
 
 const THREE_MODELS = [
-  "openai/gpt-4o-mini",
-  "google/gemini-2.5-flash",
+  "openai/gpt-4.1-mini",
+  "xai/grok-4.1-fast-non-reasoning",
   "amazon/nova-micro-v1",
 ];
 

@@ -12,8 +12,15 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
+  await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
+  await expect(page.getByRole("button", { name: "Remove GPT 4.1 Mini" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Grok 4.1 Fast Non-Reasoning" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Claude 3 Haiku" })).toHaveCount(0);
+  await expect(page.getByText("Summarizer", { exact: true })).toBeVisible();
+  await expect(page.getByText("GPT 4o Mini", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gemini 2.5 Flash" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
-  await expect(page.getByText("Mesh hits: 10")).toBeVisible();
+  await expect(page.getByText("Mesh hits: 7")).toBeVisible();
   await expect(page.getByText("10/10 free hits left")).toBeVisible();
   await expect(page.getByPlaceholder("Ask the council...")).toHaveAttribute("maxlength", "2000");
 
@@ -31,10 +38,10 @@ test("Compare diagnostic startup is clearly labeled and keeps Internet tools ava
     json: {
       executionMode: "compare-demo",
       models: [
-        { id: "openai/gpt-4o-mini", label: "GPT 4o Mini", provider: "OpenAI" },
-        { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", provider: "Google" },
-        { id: "amazon/nova-micro-v1", label: "Nova Micro", provider: "Amazon" },
+        { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini", provider: "OpenAI" },
+        { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning", provider: "xAI" },
       ],
+      summarizer: { id: "openai/gpt-4o-mini", label: "GPT 4o Mini", provider: "OpenAI" },
     },
   }));
   await page.goto("/");
@@ -164,10 +171,17 @@ test("guest can create a regular free debate with the atomic first-send flow", a
 
   await expect(page.getByText("Round 1 · Debate")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("The debate converged on a narrow, polished workflow", { exact: false })).toBeVisible();
+  await expect(page.getByText("Council conclusion", { exact: true })).toBeVisible();
+  await expect(page.getByText("Discussion summary", { exact: true })).toBeVisible();
+  await expect(page.getByText("The council converged on a narrow, polished workflow", { exact: false })).toBeVisible();
   expect(startRequests).toHaveLength(1);
-  expect(startRequests[0]).toMatchObject({ mode: "regular", question: "Hi", tools: { internet: false } });
-  await expect(page.getByText("0/10 free hits left")).toBeVisible();
+  expect(startRequests[0]).toMatchObject({
+    mode: "regular",
+    question: "Hi",
+    models: ["openai/gpt-4.1-mini", "xai/grok-4.1-fast-non-reasoning"],
+    tools: { internet: false },
+  });
+  await expect(page.getByText("3/10 free hits left")).toBeVisible();
 });
 
 test("a sent message appears before the create request finishes", async ({ page }) => {
@@ -245,14 +259,13 @@ test("a failed send removes the optimistic message and restores the composer", a
 test("a guest follow-up stays in memory and refresh clears it", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("10/10 free hits left")).toBeVisible();
-  await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
-  await page.getByRole("button", { name: "GPT Mini" }).click();
+  await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
+  await page.getByRole("button", { name: "Fewer rounds" }).click();
+  await page.getByRole("button", { name: "Collapse selection" }).click();
   await page.getByPlaceholder("Ask the council...").fill("What is the strongest MVP direction?");
   await page.getByPlaceholder("Ask the council...").press("Enter");
   await expect(page.getByText("Final summary")).toBeVisible({ timeout: 20_000 });
 
-  await page.getByRole("button", { name: "Mistral Large 3" }).click();
-  await page.getByRole("button", { name: "Gemini" }).click();
   await page.getByPlaceholder("Ask the council...").fill("How should we refine that direction?");
   await page.getByPlaceholder("Ask the council...").press("Enter");
 
@@ -433,7 +446,7 @@ test("Auditable chat keeps a fallback summary visible after organizer failure", 
       turns: [{
         id: "turn-fallback",
         model: "openai/gpt-4o-mini",
-        alias: "GPT Mini",
+        alias: "GPT 4o Mini",
         round: 0,
         phase: "independent",
         status: "completed",
@@ -448,7 +461,7 @@ test("Auditable chat keeps a fallback summary visible after organizer failure", 
           agreements: [],
           disagreements: [],
           tradeOffs: [],
-          assumptions: [{ title: "Assumption from GPT Mini", text: "Weather stays stable", sourceTurnIds: ["turn-fallback"] }],
+          assumptions: [{ title: "Assumption from GPT 4o Mini", text: "Weather stays stable", sourceTurnIds: ["turn-fallback"] }],
           unresolvedQuestions: [],
           opinionChanges: [],
           invalidItems: [],
@@ -470,7 +483,9 @@ test("Auditable chat keeps a fallback summary visible after organizer failure", 
 test("round collapsing remains in memory for the Regular workspace", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("10/10 free hits left")).toBeVisible();
-  await page.getByRole("combobox", { name: "Rounds" }).selectOption("1");
+  await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
+  await page.getByRole("button", { name: "Fewer rounds" }).click();
+  await page.getByRole("button", { name: "Collapse selection" }).click();
   await page.getByPlaceholder("Ask the council...").fill("Show me a collapse test.");
   await page.getByRole("button", { name: "Send" }).click();
 
@@ -505,7 +520,7 @@ test("restored early completion shows refrain turns and final summary", async ({
         brief: {
           status: "completed",
           payload: {
-            outcome: "Debate ended early in round 1 because every agent refrained from speaking.\n\nOpening positions were summarized.",
+            outcome: "Opening positions were summarized.",
             agreements: [],
             disagreements: [],
             tradeOffs: [],
@@ -521,8 +536,11 @@ test("restored early completion shows refrain turns and final summary", async ({
   await page.goto("/");
   await page.getByRole("button", { name: /^Regular saved chat/ }).click();
 
-  await expect(page.getByText("Refrained from speaking this round.")).toHaveCount(2);
-  await expect(page.getByText("Debate ended early in round 1 because every agent refrained from speaking.", { exact: true })).toBeVisible();
+  await expect(page.getByText("GPT 4o Mini refrained - no new point to add this round.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Gemini 2.5 Flash refrained - no new point to add this round.", { exact: true })).toBeVisible();
+  await expect(page.getByText("All models refrained in round 1. The council ended the debate early.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Opening positions were summarized.", { exact: true })).toBeVisible();
+  await expect(page.getByText("[[REFRAIN]]", { exact: false })).toHaveCount(0);
   await expect(page.getByText("Final summary")).toBeVisible();
 });
 

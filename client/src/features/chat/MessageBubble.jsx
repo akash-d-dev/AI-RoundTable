@@ -50,6 +50,20 @@ export function ModelBubble({ turn, mode }) {
     payload.strongestDisagreement ||
     payload.changedPosition;
 
+  if (refrained && mode === "regular") {
+    const modelName = shortModelName(turn.model);
+    return (
+      <article
+        id={`turn-${turn.id}`}
+        className="scroll-mt-28 flex items-center gap-2 rounded-xl border border-line bg-subtle px-3 py-2 text-sm text-tertiary"
+        aria-label={`${modelName} refrained in round ${turn.round}`}
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-quaternary" aria-hidden="true" />
+        <p><span className="font-semibold text-secondary">{modelName}</span> refrained - no new point to add this round.</p>
+      </article>
+    );
+  }
+
   return (
     <article
       id={`turn-${turn.id}`}

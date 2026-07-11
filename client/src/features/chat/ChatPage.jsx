@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { estimateMeshCalls } from "../../../../shared/contracts.js";
+import { estimateMeshCalls, filterSupportedParticipantModels } from "../../../../shared/contracts.js";
 import {
   ApiError,
   cancelDiscussion,
@@ -51,6 +51,7 @@ export function ChatPage() {
     mode: initialRouteRef.current.mode,
   }));
   const [models, setModels] = useState([]);
+  const [summarizer, setSummarizer] = useState(null);
   const [executionMode, setExecutionMode] = useState("standard");
   const [auth, setAuth] = useState({ user: null, status: "loading", error: "" });
   const [access, setAccess] = useState(createLoadingAccess);
@@ -84,22 +85,23 @@ export function ChatPage() {
     selectedModels,
     toolAccess,
   } = workspace;
+  const supportedSelectedModels = filterSupportedParticipantModels(selectedModels);
   const activeDiscussion = [...(conversation?.exchanges ?? [])]
     .reverse()
     .find((exchange) => ["queued", "running"].includes(exchange.discussion.status))?.discussion;
   const isLocked = isSubmitting || isLoading || isCompactingContext || Boolean(activeDiscussion);
   const canCancel = Boolean(activeDiscussion);
-  const requiredHits = estimateMeshCalls(selectedModels.length, rounds);
+  const requiredHits = estimateMeshCalls(supportedSelectedModels.length, rounds);
   const isGuest = access.status !== "loading" && !access.authenticated;
   const isAuditableAllowed = access.allowedModes.includes("auditable");
   const internetAllowed = Boolean(access.tools.internet);
   const quotaBlocked = Boolean(isGuest && access.quota && requiredHits > access.quota.remaining);
 
   const selectedCountWarning = useMemo(() => {
-    if (selectedModels.length < 2) return "Choose at least 2 models.";
-    if (selectedModels.length > 5) return "Choose 5 models max.";
+    if (supportedSelectedModels.length < 2) return "Choose at least 2 models.";
+    if (supportedSelectedModels.length > 5) return "Choose 5 models max.";
     return "";
-  }, [selectedModels.length]);
+  }, [supportedSelectedModels.length]);
 
   const roundKeys = useMemo(() => collectRoundKeys(conversation), [conversation]);
   const areRoundsCollapsed = areAllRoundsCollapsed(collapseState, roundKeys);
@@ -209,6 +211,7 @@ export function ChatPage() {
 
       if (modelsResult.status === "fulfilled") {
         setModels(modelsResult.value.models);
+        setSummarizer(modelsResult.value.summarizer ?? null);
         setExecutionMode(modelsResult.value.executionMode ?? "standard");
       } else {
         dispatch({ type: "workspace/patch", mode: "regular", patch: { error: modelsResult.reason.message } });
@@ -448,11 +451,11 @@ export function ChatPage() {
 
   function toggleModel(id) {
     if (isLocked) return;
-    const nextModels = selectedModels.includes(id)
-      ? selectedModels.filter((model) => model !== id)
-      : selectedModels.length >= 5
-        ? selectedModels
-        : [...selectedModels, id];
+    const nextModels = supportedSelectedModels.includes(id)
+      ? supportedSelectedModels.filter((model) => model !== id)
+      : supportedSelectedModels.length >= 5
+        ? supportedSelectedModels
+        : [...supportedSelectedModels, id];
     patchWorkspace(mode, { selectedModels: nextModels, error: "", errorCode: "" });
   }
 
@@ -523,7 +526,7 @@ export function ChatPage() {
     const payload = {
       question,
       context,
-      models: selectedModels,
+      models: supportedSelectedModels,
       rounds,
       tools: { internet: Boolean(internetAllowed && toolAccess.internet) },
     };
@@ -536,7 +539,7 @@ export function ChatPage() {
         question,
         context,
         mode: targetMode,
-        models: selectedModels,
+        models: supportedSelectedModels,
         rounds,
         tools: payload.tools,
         status: "submitting",
@@ -727,11 +730,9 @@ export function ChatPage() {
       <TopSettingsBar
         mode={mode}
         onModeChange={changeMode}
-        models={models}
-        selectedModels={selectedModels}
-        onToggleModel={toggleModel}
+        summarizer={summarizer}
+        selectedModels={supportedSelectedModels}
         rounds={rounds}
-        onRoundsChange={(nextRounds) => patchWorkspace(mode, { rounds: nextRounds, error: "", errorCode: "" })}
         context={context}
         onContextChange={changeContext}
         isContextSaving={contextSaveState[mode]}
@@ -789,6 +790,11 @@ export function ChatPage() {
             onSubmit={submit}
             onCancel={cancel}
             isLocked={isLocked}
+            models={models}
+            selectedModels={supportedSelectedModels}
+            onToggleModel={toggleModel}
+            rounds={rounds}
+            onRoundsChange={(nextRounds) => patchWorkspace(mode, { rounds: nextRounds, error: "", errorCode: "" })}
             isSendDisabled={access.status === "loading" || quotaBlocked}
             canCancel={canCancel}
             error={composerError}

@@ -1,16 +1,20 @@
 import { shortModelName } from "../../../shared/model-labels.js";
+import { adaptiveDepthInstructions, backgroundMemoryInstructions, formatBackgroundMemory } from "./principles.js";
 
 export function buildOrganizerMessages({ question, context, turns, internetEnabled = false }) {
   return [
     {
       role: "system",
       content: [
-        "You are a neutral organizer, not a decision-making AI.",
+        "You are the neutral organizer and the only agent that addresses the user directly.",
+        ...backgroundMemoryInstructions(),
+        ...adaptiveDepthInstructions({ structured: true }),
         "Do not add new ideas, facts, recommendations, or personal opinions.",
         "Only organize claims already present in the discussion.",
+        "Answer the user's question through synthesis. Do not narrate rounds or list every model position unless a disagreement matters to the conclusion.",
         "Every item must cite sourceTurnIds from the provided turns.",
         "If support is weak, put it in unresolvedQuestions or assumptions.",
-        "Include all material decision evidence. Do not omit important detail to be brief, and do not add filler.",
+        "Include all material decision evidence, but keep irrelevant sections empty.",
         ...(internetEnabled ? ["Internet search is available only to verify transcript claims. Do not add new claims beyond the supplied turns."] : []),
         "Return JSON only.",
       ].join("\n"),
@@ -18,9 +22,7 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
     {
       role: "user",
       content: JSON.stringify({
-        task: "Create an auditable decision brief from existing turns only.",
-        question,
-        context,
+        backgroundMemory: context,
         turns: turns.map((turn) => ({
           turnId: turn.id,
           model: shortModelName(turn.model),
@@ -30,8 +32,9 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
           payload: turn.payload,
           content: turn.content,
         })),
+        task: "Create a user-facing auditable decision brief from existing turns only.",
         requiredShape: {
-          outcome: "Concise neutral synthesis of what the discussion produced.",
+          outcome: "Direct answer to the user's question first, followed only by the reasoning needed for this question.",
           agreements: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
           disagreements: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
           tradeOffs: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
@@ -39,29 +42,34 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
           unresolvedQuestions: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
           opinionChanges: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
         },
+        question,
       }),
     },
   ];
 }
 
-export function buildRegularOrganizerMessages({ question, context, turns, internetEnabled = false }) {
+export function buildRegularOrganizerMessages({ question, turns }) {
   return [
     {
       role: "system",
       content: [
-        "Write a short plain-language wrap-up of the debate.",
-        "Do not add new ideas, facts, recommendations, or citations.",
-        ...(internetEnabled ? ["Internet search is available only to verify transcript claims. Do not add new facts to the wrap-up."] : []),
-        "Return one short outcome paragraph only.",
+        "You are the AI Council recorder and synthesizer. Report what the council established; do not independently answer the question.",
+        ...adaptiveDepthInstructions(),
+        "The debate transcript is the only source of truth for your response. Every conclusion, fact, caveat, and recommendation must already appear in that transcript.",
+        "State the answer as the council's conclusion, never as your own conclusion. Do not solve the question again from your training knowledge.",
+        "Summarize the material path to the conclusion: agreements, disagreements, challenges, opinion changes, and unresolved points. Compress repetition without erasing meaningful dissent.",
+        "Name a model only when attribution is needed to explain a disagreement, challenge, failure, or change of view. Do not narrate every round or list every turn.",
+        "If the transcript does not support a reliable conclusion, say that the council did not establish one. Do not fill gaps yourself.",
+        "Preserve citations only when they appeared in the transcript and materially support the council's conclusion. Never introduce a new citation.",
+        "Return natural Markdown using exactly these sections: **Council conclusion** and **Discussion summary**. Add **Unresolved points** only when material uncertainty or disagreement remains.",
       ].join("\n"),
     },
     {
       role: "user",
       content: [
-        `Question: ${question}`,
-        context ? `Context: ${context}` : "",
-        "Debate transcript:",
-        turns.map((turn) => `${shortModelName(turn.model)} (round ${turn.round}):\n${turn.content}`).join("\n\n"),
+        `<council_question>\n${question}\n</council_question>`,
+        `<debate_transcript>\n${turns.map((turn) => `${shortModelName(turn.model)} (round ${turn.round}):\n${turn.content}`).join("\n\n")}\n</debate_transcript>`,
+        "<task>Produce a faithful final council synthesis from the transcript only. Make clear what the models discussed, where they converged or differed, and what answer the council ultimately supports.</task>",
       ]
         .filter(Boolean)
         .join("\n\n"),

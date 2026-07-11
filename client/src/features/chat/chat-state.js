@@ -1,4 +1,4 @@
-import { DEFAULT_MODELS } from "../../../../shared/contracts.js";
+import { DEFAULT_MODELS, MODEL_LIMITS, filterSupportedParticipantModels } from "../../../../shared/contracts.js";
 import { createCollapseState } from "./collapse-state.js";
 import { createToolAccessState } from "./tool-access-state.js";
 
@@ -47,7 +47,7 @@ export function resetWorkspace(workspace) {
     ...createWorkspace(),
     context: workspace?.context ?? "",
     rounds: workspace?.rounds ?? 2,
-    selectedModels: [...(workspace?.selectedModels ?? DEFAULT_MODELS)],
+    selectedModels: normalizeParticipantSelection(workspace?.selectedModels),
     collapseState: workspace?.collapseState ?? createCollapseState(),
     toolAccess: workspace?.toolAccess ?? createToolAccessState(),
   };
@@ -64,12 +64,22 @@ export function applyConversationSnapshot(workspace, snapshot) {
     isLoading: false,
     isSubmitting: false,
     rounds: latestDiscussion?.rounds ?? workspace.rounds,
-    selectedModels: latestDiscussion?.models ?? workspace.selectedModels,
+    selectedModels: normalizeParticipantSelection(latestDiscussion?.models ?? workspace.selectedModels),
     toolAccess: {
       ...createToolAccessState(),
       ...(latestDiscussion?.tools ?? workspace.toolAccess),
     },
   };
+}
+
+export function normalizeParticipantSelection(models) {
+  const selected = filterSupportedParticipantModels(models ?? DEFAULT_MODELS);
+  if (selected.length >= MODEL_LIMITS.min) return selected;
+  for (const model of DEFAULT_MODELS) {
+    if (!selected.includes(model)) selected.push(model);
+    if (selected.length >= MODEL_LIMITS.min) break;
+  }
+  return selected;
 }
 
 export function startOptimisticExchange(workspace, discussion) {
