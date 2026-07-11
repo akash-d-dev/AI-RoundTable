@@ -775,7 +775,7 @@ export function ChatPage() {
           />
         ) : null}
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="chat-main flex min-w-0 flex-1 flex-col">
           <Thread
             conversation={conversation}
             mode={mode}

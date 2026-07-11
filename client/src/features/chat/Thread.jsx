@@ -35,7 +35,7 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
   if (isLoading) {
     return (
       <section className="mx-auto flex w-full flex-1 flex-col justify-center px-4 py-5" aria-busy="true" aria-label="Loading chat">
-        <div className="mx-auto w-full max-w-[1216px] space-y-4">
+        <div className="mx-auto w-full space-y-4">
           <div className="ml-auto h-16 w-[55%] animate-pulse rounded-2xl bg-muted/80" />
           <div className="h-24 w-[70%] animate-pulse rounded-2xl bg-subtle" />
           <div className="h-20 w-[65%] animate-pulse rounded-2xl bg-subtle" />
@@ -60,7 +60,7 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
   }
 
   return (
-    <section className="mx-auto w-full flex-1 max-w-[1216px] space-y-7 px-4 py-5">
+    <section className="mx-auto w-full flex-1 space-y-7 px-4 pb-5 pt-8">
       {exchanges.map((exchange) => (
         <ExchangeThread
           key={exchange.discussion.id}
@@ -93,10 +93,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           top-to-bottom, aligned across models by the round dividers. The grid
           scrolls horizontally when there are more models than fit. */}
       {columns.length ? (
-        <div className="thread-hscroll -mx-1 overflow-x-auto px-1 pb-1">
+        <div className="thread-hscroll mx-[5%] overflow-x-auto pb-1">
           <div
-            className="grid items-start gap-x-4 gap-y-2"
-            style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(320px, 1fr))` }}
+            className="grid items-start gap-y-2"
+            style={{
+              gridTemplateColumns: `repeat(${columns.length}, minmax(360px, 1fr))`,
+              columnGap: "clamp(1.1rem, 1.4vw, 1.75rem)",
+            }}
           >
             {rounds.map((round) => {
               const roundKey = `${discussion.id}:${round.number}`;
@@ -153,9 +156,9 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           Building auditable summary...
         </div>
       ) : null}
-      {/* Final summary stays full-width (outside the horizontal scroll), unchanged. */}
+      {/* Final summary inset from sidebar / right edge so it doesn't pack edge-to-edge. */}
       {brief || (liveBrief?.content && mode === "regular") ? (
-        <section className="space-y-3">
+        <section className="mx-[10%] space-y-3">
           <StageMarker label={summaryStageLabel(brief, liveBrief, mode)} />
           <SummaryBlock
             brief={brief ?? { status: liveBrief.status, payload: emptyBriefPayload(liveBrief.content) }}

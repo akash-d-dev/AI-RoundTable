@@ -43,7 +43,7 @@ export function SharedConversationPage({ token }) {
   return (
     <main className="flex min-h-screen flex-col bg-canvas text-sm text-primary">
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 px-4 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-[1216px] items-center justify-between gap-4">
+        <div className="mx-auto flex w-full items-center justify-between gap-4 px-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-base font-black text-primary">AI RoundTable</span>

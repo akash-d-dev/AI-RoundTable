@@ -73,9 +73,9 @@ export function ModelBubble({ turn, mode }) {
   return (
     <article
       id={`turn-${turn.id}`}
-      className="scroll-mt-28 rounded-2xl border border-line bg-surface px-5 py-4 text-[15.5px] shadow-surface"
+      className="scroll-mt-28 flex max-h-[525px] flex-col rounded-2xl border border-line bg-surface px-5 py-4 text-[15.5px] shadow-surface"
     >
-      <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
+      <div className="mb-1 flex shrink-0 flex-wrap items-center gap-2 text-[11px]">
         <span className="font-semibold text-secondary">{shortModelName(turn.model)}</span>
         <span className="text-quaternary">·</span>
         <span className="font-medium text-tertiary">
@@ -84,55 +84,57 @@ export function ModelBubble({ turn, mode }) {
         {isStopped ? <span className="rounded-full bg-amber-50 px-2 py-0.5 font-bold text-amber-700">stopped</span> : null}
       </div>
 
-      {turn.error ? (
-        <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
-          An error occurred while generating this model response.
-        </p>
-      ) : missingAuditablePayload ? (
-        <p className="rounded-xl bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" role="status">
-          This model response could not be structured.
-        </p>
-      ) : refrained ? (
-        <p className="rounded-xl bg-subtle px-3 py-2 text-sm italic text-tertiary">Refrained from speaking this round.</p>
-      ) : isStreaming && mode === "auditable" ? (
-        <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">Structuring response...</p>
-      ) : isStreaming && !text ? (
-        <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">Responding...</p>
-      ) : (
-        <MarkdownContent text={text} className="leading-7 text-secondary" />
-      )}
+      <div className="model-bubble-scroll min-h-0 flex-1 overflow-y-auto pr-1">
+        {turn.error ? (
+          <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
+            An error occurred while generating this model response.
+          </p>
+        ) : missingAuditablePayload ? (
+          <p className="rounded-xl bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200" role="status">
+            This model response could not be structured.
+          </p>
+        ) : refrained ? (
+          <p className="rounded-xl bg-subtle px-3 py-2 text-sm italic text-tertiary">Refrained from speaking this round.</p>
+        ) : isStreaming && mode === "auditable" ? (
+          <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">Structuring response...</p>
+        ) : isStreaming && !text ? (
+          <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">Responding...</p>
+        ) : (
+          <MarkdownContent text={text} className="leading-7 text-secondary" />
+        )}
 
-      {mode === "auditable" && !isStreaming && !refrained && hasDetails ? (
-        <details className="mt-2 rounded-xl bg-subtle px-2 py-1 text-xs text-tertiary">
-          <summary className="cursor-pointer font-bold text-secondary">Details</summary>
-          <DetailList label="Claims" items={claims.map((claim) => `${claim.confidence}: ${claim.text}`)} />
-          <DetailList label="Assumptions" items={payload.assumptions ?? []} />
-          <DetailList label="Uncertainties" items={payload.uncertainties ?? []} />
-          <DetailList label="Risks" items={payload.risks ?? []} />
-          <DetailList label="Open questions" items={payload.openQuestions ?? []} />
-          <DetailList label="Challenged claims" items={payload.challengedClaimIds ?? []} />
-          {payload.strongestDisagreement ? (
-            <p className="mt-2">
-              <span className="font-bold">Disagreement:</span> {payload.strongestDisagreement}
-            </p>
-          ) : null}
-          {payload.retainedDissent ? (
-            <p className="mt-2">
-              <span className="font-bold">Retained dissent:</span> {payload.retainedDissent}
-            </p>
-          ) : null}
-          {payload.newInsight ? (
-            <p className="mt-2">
-              <span className="font-bold">New insight:</span> {payload.newInsight}
-            </p>
-          ) : null}
-          {payload.changedPosition ? (
-            <p className="mt-2">
-              <span className="font-bold">Changed:</span> {payload.changeReason || "Position changed after peer review."}
-            </p>
-          ) : null}
-        </details>
-      ) : null}
+        {mode === "auditable" && !isStreaming && !refrained && hasDetails ? (
+          <details className="mt-2 rounded-xl bg-subtle px-2 py-1 text-xs text-tertiary">
+            <summary className="cursor-pointer font-bold text-secondary">Details</summary>
+            <DetailList label="Claims" items={claims.map((claim) => `${claim.confidence}: ${claim.text}`)} />
+            <DetailList label="Assumptions" items={payload.assumptions ?? []} />
+            <DetailList label="Uncertainties" items={payload.uncertainties ?? []} />
+            <DetailList label="Risks" items={payload.risks ?? []} />
+            <DetailList label="Open questions" items={payload.openQuestions ?? []} />
+            <DetailList label="Challenged claims" items={payload.challengedClaimIds ?? []} />
+            {payload.strongestDisagreement ? (
+              <p className="mt-2">
+                <span className="font-bold">Disagreement:</span> {payload.strongestDisagreement}
+              </p>
+            ) : null}
+            {payload.retainedDissent ? (
+              <p className="mt-2">
+                <span className="font-bold">Retained dissent:</span> {payload.retainedDissent}
+              </p>
+            ) : null}
+            {payload.newInsight ? (
+              <p className="mt-2">
+                <span className="font-bold">New insight:</span> {payload.newInsight}
+              </p>
+            ) : null}
+            {payload.changedPosition ? (
+              <p className="mt-2">
+                <span className="font-bold">Changed:</span> {payload.changeReason || "Position changed after peer review."}
+              </p>
+            ) : null}
+          </details>
+        ) : null}
+      </div>
     </article>
   );
 }

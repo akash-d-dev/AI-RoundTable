@@ -231,7 +231,7 @@ export function ConversationSidebar({
 
   return (
     <>
-      <aside className="conversation-sidebar sticky top-[72px] hidden h-[calc(100vh-72px)] w-[264px] shrink-0 flex-col border-r border-line bg-surface/80 lg:flex">
+      <aside className="conversation-sidebar sticky top-[72px] hidden h-[calc(100vh-72px)] w-[262px] shrink-0 flex-col border-r border-line bg-surface/80 lg:flex">
         {content}
       </aside>
 

@@ -70,6 +70,11 @@ textarea {
   @apply outline-none focus-visible:ring-2 focus-visible:ring-mesh focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
 }
 
+/* Scale transcript + composer only (leave top bar / sidebar alone). */
+.chat-main {
+  zoom: 0.95;
+}
+
 .composer-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
@@ -89,6 +94,28 @@ textarea {
 }
 
 .composer-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgb(148 163 184);
+}
+
+.model-bubble-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.model-bubble-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.model-bubble-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.model-bubble-scroll:hover {
+  scrollbar-color: rgb(148 163 184) transparent;
+}
+
+.model-bubble-scroll:hover::-webkit-scrollbar-thumb {
   background: rgb(148 163 184);
 }
 
@@ -116,7 +143,7 @@ textarea {
 
 /* Keep chat history slightly roomier than the main content without making it feel oversized. */
 .conversation-sidebar {
-  width: 291px;
+  width: 262px;
 }
 
 .conversation-sidebar .text-sm {
