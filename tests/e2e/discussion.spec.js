@@ -464,6 +464,17 @@ test("Auditable chat hides provider and organizer diagnostics behind safe errors
         payload: {},
         error: '[{"code":"invalid_type","path":["strongestDisagreement"]}]',
         createdAt: "2026-07-10T10:01:00.000Z",
+      }, {
+        id: "turn-legacy-malformed",
+        model: "openai/gpt-4.1-mini",
+        alias: "GPT 4.1 Mini",
+        round: 1,
+        phase: "critique",
+        status: "completed",
+        content: '{"position":"raw legacy output","newInsight":"broken"]}',
+        payload: {},
+        error: null,
+        createdAt: "2026-07-10T10:02:00.000Z",
       }],
       brief: {
         status: "completed",
@@ -488,8 +499,10 @@ test("Auditable chat hides provider and organizer diagnostics behind safe errors
   await expect(page.getByText("partial summary", { exact: true })).toBeVisible();
   await expect(page.getByText("An error occurred while generating the auditable summary.", { exact: false })).toBeVisible();
   await expect(page.getByText("An error occurred while generating this model response.", { exact: true })).toBeVisible();
+  await expect(page.getByText("This model response could not be structured.", { exact: true })).toBeVisible();
   await expect(page.getByText("organizer could not generate", { exact: false })).toHaveCount(0);
   await expect(page.getByText("invalid_type", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("raw legacy output", { exact: false })).toHaveCount(0);
   await expect(page.getByText("Assumptions (1)")).toBeVisible();
   await page.getByText("Assumptions (1)").click();
   await expect(page.getByRole("button", { name: "cite turn-fal" })).toBeVisible();

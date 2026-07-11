@@ -8,6 +8,7 @@ describe("shortModelName", () => {
     expect(shortModelName("xai/grok-4.1-fast-non-reasoning")).toBe("Grok 4.1 Fast Non-Reasoning");
     expect(shortModelName("openai/gpt-4o-mini")).toBe("GPT 4o Mini");
     expect(shortModelName("google/gemini-2.5-flash")).toBe("Gemini 2.5 Flash");
+    expect(shortModelName("google/gemini-3.1-flash-lite-preview")).toBe("Gemini 3.1 Flash Lite");
     expect(shortModelName({ id: "mistral/mistral-large-3-675b-instruct", label: "Mistral Large 3" })).toBe("Mistral Large 3");
   });
 });

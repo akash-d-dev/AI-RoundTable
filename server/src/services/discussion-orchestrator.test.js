@@ -4,6 +4,25 @@ import { DiscussionOrchestrator } from "./discussion-orchestrator.js";
 
 const MODELS = ["openai/gpt-4o-mini", "google/gemini-2.5-flash"];
 
+function auditableContent(overrides = {}) {
+  return JSON.stringify({
+    refrained: false,
+    position: "Position",
+    claims: [],
+    assumptions: [],
+    uncertainties: [],
+    risks: [],
+    openQuestions: [],
+    challengedClaimIds: [],
+    strongestDisagreement: "",
+    retainedDissent: "",
+    newInsight: "",
+    changedPosition: false,
+    changeReason: "",
+    ...overrides,
+  });
+}
+
 describe("DiscussionOrchestrator refrain flow", () => {
   it("allows re-entry, then ends early when every regular participant refrains", async () => {
     const store = new MemoryStore();
@@ -128,7 +147,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
 
   it("supports unanimous refrain in auditable mode", async () => {
     const store = new MemoryStore();
-    const opening = JSON.stringify({ position: "Opening position", claims: [{ id: "c1", text: "Opening claim", confidence: "high" }] });
+    const opening = auditableContent({ position: "Opening position", claims: [{ id: "c1", text: "Opening claim", confidence: "high" }] });
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
       completeJson: vi.fn(async ({ messages }) => {
@@ -143,7 +162,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
             opinionChanges: [],
           });
         }
-        return "[[REFRAIN]]";
+        return auditableContent({ refrained: true, position: "" });
       }),
     };
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
@@ -164,7 +183,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
 
   it("normalizes common provider shape mistakes in auditable fields", async () => {
     const store = new MemoryStore();
-    const opening = JSON.stringify({ position: "Opening position", claims: [] });
+    const opening = auditableContent({ position: "Opening position" });
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
       completeJson: vi.fn(async ({ messages }) => {
@@ -177,6 +196,16 @@ describe("DiscussionOrchestrator refrain flow", () => {
             assumptions: [],
             unresolvedQuestions: [],
             opinionChanges: [],
+          });
+        }
+        if (messages.at(-1)?.content.includes("previous response did not match")) {
+          return auditableContent({
+            position: "Refined position",
+            claims: [{ id: "1", text: "Normalized claim", confidence: "medium" }],
+            strongestDisagreement: "Key disagreement",
+            retainedDissent: "Remaining dissent",
+            newInsight: "New insight",
+            openQuestions: ["What evidence remains?"],
           });
         }
         return JSON.stringify({
@@ -212,12 +241,146 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(critique.payload.claims[0]).toMatchObject({ text: "Normalized claim", confidence: "medium" });
   });
 
+  it("repairs malformed auditable JSON once and passes a strict provider schema", async () => {
+    const store = new MemoryStore();
+    const malformed = auditableContent({ position: "Keep this position", newInsight: "Insight." })
+      .replace('"newInsight":"Insight."', '"newInsight":"Insight."]');
+    const participantCalls = [];
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({
+        model,
+        content: auditableContent({ position: `Opening from ${model}` }),
+      }))),
+      completeJson: vi.fn(async ({ model, messages, responseFormat }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          return JSON.stringify({
+            outcome: "Council conclusion.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+          });
+        }
+        participantCalls.push({ model, messages, responseFormat });
+        if (messages.at(-1)?.content.includes("previous response did not match")) {
+          return auditableContent({ position: "Keep this position", newInsight: "Insight." });
+        }
+        return model === MODELS[0] ? malformed : auditableContent({ position: "Peer position" });
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Can malformed output be repaired?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+    const repaired = snapshot.turns.find((turn) => turn.round === 1 && turn.model === MODELS[0]);
+
+    expect(repaired).toMatchObject({ status: "completed", payload: { position: "Keep this position", newInsight: "Insight." } });
+    expect(repaired.content).not.toContain('"Insight."]');
+    expect(participantCalls.filter((call) => call.model === MODELS[0])).toHaveLength(2);
+    expect(participantCalls.every((call) => call.responseFormat?.json_schema?.strict === true)).toBe(true);
+  });
+
+  it("fails safely when the one schema repair attempt is still malformed", async () => {
+    const store = new MemoryStore();
+    const malformed = auditableContent({ position: "Raw JSON must stay hidden", newInsight: "Broken." })
+      .replace('"newInsight":"Broken."', '"newInsight":"Broken."]');
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({
+        model,
+        content: auditableContent({ position: `Opening from ${model}` }),
+      }))),
+      completeJson: vi.fn(async ({ model, messages }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          return JSON.stringify({
+            outcome: "Council conclusion.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+          });
+        }
+        return model === MODELS[0] ? malformed : auditableContent({ position: "Valid peer response" });
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Should invalid repaired JSON be exposed?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+    const failed = snapshot.turns.find((turn) => turn.round === 1 && turn.model === MODELS[0]);
+
+    expect(failed).toMatchObject({
+      status: "failed",
+      content: "",
+      payload: {},
+      error: "An error occurred while generating this model response.",
+    });
+    expect(JSON.stringify(failed)).not.toContain("Raw JSON must stay hidden");
+  });
+
+  it("falls back to Zod enforcement when a provider rejects JSON Schema", async () => {
+    const store = new MemoryStore();
+    const participantCalls = [];
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({
+        model,
+        content: auditableContent({ position: `Opening from ${model}` }),
+      }))),
+      completeJson: vi.fn(async ({ messages, responseFormat }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          return JSON.stringify({
+            outcome: "Council conclusion.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+          });
+        }
+        participantCalls.push(responseFormat);
+        if (responseFormat) throw new Error("response_format json_schema is not supported by this provider");
+        return auditableContent({ position: "Validated without provider schema support" });
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Can application validation cover an unsupported provider?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.turns.filter((turn) => turn.round === 1).every((turn) => turn.status === "completed")).toBe(true);
+    expect(snapshot.turns.find((turn) => turn.round === 1)?.payload.position).toBe("Validated without provider schema support");
+    expect(participantCalls.filter(Boolean)).toHaveLength(2);
+    expect(participantCalls.filter((format) => format === undefined)).toHaveLength(2);
+  });
+
   it("contains a provider opening error to one safe failed turn", async () => {
     const store = new MemoryStore();
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model, index) => ({
         model,
-        content: index === 0 ? "" : JSON.stringify({ position: "Valid opening" }),
+        content: index === 0 ? "" : auditableContent({ position: "Valid opening" }),
         error: index === 0 ? '[{"code":"invalid_type","path":["strongestDisagreement"]}]' : null,
       }))),
       completeJson: vi.fn(async ({ messages }) => {
@@ -232,7 +395,7 @@ describe("DiscussionOrchestrator refrain flow", () => {
             opinionChanges: [],
           });
         }
-        return JSON.stringify({ position: "Valid critique" });
+        return auditableContent({ position: "Valid critique" });
       }),
     };
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
@@ -257,14 +420,14 @@ describe("DiscussionOrchestrator refrain flow", () => {
 
   it("saves a source-linked fallback brief when the auditable organizer returns invalid JSON", async () => {
     const store = new MemoryStore();
-    const opening = JSON.stringify({ position: "Choose the mountain route.", assumptions: ["Weather stays stable"] });
+    const opening = auditableContent({ position: "Choose the mountain route.", assumptions: ["Weather stays stable"] });
     const gateway = {
       compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
       completeJson: vi.fn(async ({ messages }) => {
         if (messages[0].content.includes("neutral organizer")) {
           return "not valid JSON";
         }
-        return JSON.stringify({ position: "Choose the mountain route." });
+        return auditableContent({ position: "Choose the mountain route." });
       }),
     };
     const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });

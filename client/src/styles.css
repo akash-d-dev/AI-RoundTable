@@ -92,6 +92,28 @@ textarea {
   background: rgb(148 163 184);
 }
 
+.thread-hscroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.thread-hscroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.thread-hscroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.thread-hscroll:hover {
+  scrollbar-color: rgb(148 163 184) transparent;
+}
+
+.thread-hscroll:hover::-webkit-scrollbar-thumb {
+  background: rgb(148 163 184);
+}
+
 /* Keep chat history slightly roomier than the main content without making it feel oversized. */
 .conversation-sidebar {
   width: 291px;

@@ -1,4 +1,4 @@
-import { DEFAULT_MODELS, MODEL_LIMITS, filterSupportedParticipantModels } from "../../../../shared/contracts.js";
+import { DEFAULT_MODELS, MODEL_LIMITS, ROUND_LIMITS, filterSupportedParticipantModels } from "../../../../shared/contracts.js";
 import { createCollapseState } from "./collapse-state.js";
 import { createToolAccessState } from "./tool-access-state.js";
 
@@ -46,7 +46,7 @@ export function resetWorkspace(workspace) {
   return {
     ...createWorkspace(),
     context: workspace?.context ?? "",
-    rounds: workspace?.rounds ?? 2,
+    rounds: clampRounds(workspace?.rounds ?? 2),
     selectedModels: normalizeParticipantSelection(workspace?.selectedModels),
     collapseState: workspace?.collapseState ?? createCollapseState(),
     toolAccess: workspace?.toolAccess ?? createToolAccessState(),
@@ -63,13 +63,18 @@ export function applyConversationSnapshot(workspace, snapshot) {
     errorCode: "",
     isLoading: false,
     isSubmitting: false,
-    rounds: latestDiscussion?.rounds ?? workspace.rounds,
+    rounds: clampRounds(latestDiscussion?.rounds ?? workspace.rounds),
     selectedModels: normalizeParticipantSelection(latestDiscussion?.models ?? workspace.selectedModels),
     toolAccess: {
       ...createToolAccessState(),
       ...(latestDiscussion?.tools ?? workspace.toolAccess),
     },
   };
+}
+
+export function clampRounds(rounds) {
+  const value = Number.isFinite(rounds) ? Math.trunc(rounds) : ROUND_LIMITS.min;
+  return Math.max(ROUND_LIMITS.min, Math.min(ROUND_LIMITS.max, value));
 }
 
 export function normalizeParticipantSelection(models) {

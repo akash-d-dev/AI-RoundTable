@@ -20,7 +20,12 @@ describe("discussion routes", () => {
       expect(payload.models.map((model) => model.id)).toEqual(expect.arrayContaining([
         "openai/gpt-4.1-mini",
         "xai/grok-4.1-fast-non-reasoning",
+        "google/gemini-3.1-flash-lite-preview",
       ]));
+      expect(payload.models.find((model) => model.id === "google/gemini-3.1-flash-lite-preview")).toMatchObject({
+        label: "Gemini 3.1 Flash Lite",
+        provider: "Google",
+      });
       expect(payload.models.map((model) => model.id)).not.toContain("anthropic/claude-3-haiku");
       expect(payload.models.map((model) => model.id)).not.toContain("openai/gpt-4o-mini");
       expect(payload.models.map((model) => model.id)).not.toContain("google/gemini-2.5-flash");

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef } from "react";
 import { ModelBubble, StageMarker, UserBubble } from "./MessageBubble.jsx";
 import { SummaryBlock } from "./SummaryBlock.jsx";
+import { shortModelName } from "./model-labels.js";
 
 const EMPTY_STATE = {
   auditable: {
@@ -80,23 +81,55 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
   const { brief, discussion, turns } = exchange;
   const visibleTurns = useMemo(() => mergeTurns(turns, liveTurns), [turns, liveTurns]);
   const rounds = useMemo(() => buildRoundGroups(visibleTurns, mode), [visibleTurns, mode]);
+  const columns = useMemo(() => buildModelColumns(visibleTurns, discussion.models), [visibleTurns, discussion.models]);
   const isSubmitting = discussion.status === "submitting";
   const isRunning = ["queued", "running"].includes(discussion.status);
 
   return (
     <div className="space-y-3">
       <UserBubble text={discussion.question} />
-      {rounds.map((round) => {
-        const roundKey = `${discussion.id}:${round.number}`;
-        const collapsed = Boolean(collapsedRounds[roundKey]);
 
-        return (
-          <section key={roundKey} className="space-y-3">
-            <StageMarker label={round.label} collapsed={collapsed} onToggle={() => onToggleRound(roundKey)} />
-            {!collapsed ? round.turns.map((turn) => <ModelBubble key={turn.id} turn={turn} mode={mode} />) : null}
-          </section>
-        );
-      })}
+      {/* Column-per-model transcript. Each model is a column; rounds run
+          top-to-bottom, aligned across models by the round dividers. The grid
+          scrolls horizontally when there are more models than fit. */}
+      {columns.length ? (
+        <div className="thread-hscroll -mx-1 overflow-x-auto px-1 pb-1">
+          <div
+            className="grid items-start gap-x-4 gap-y-2"
+            style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(320px, 1fr))` }}
+          >
+            {rounds.map((round) => {
+              const roundKey = `${discussion.id}:${round.number}`;
+              const collapsed = Boolean(collapsedRounds[roundKey]);
+              const turnByModel = new Map(round.turns.map((turn) => [modelKey(turn.model), turn]));
+
+              return (
+                <Fragment key={roundKey}>
+                  <div className="col-span-full">
+                    <StageMarker label={round.label} collapsed={collapsed} onToggle={() => onToggleRound(roundKey)} />
+                  </div>
+                  {!collapsed
+                    ? columns.map(({ key }) => {
+                        const turn = turnByModel.get(key);
+                        return turn ? (
+                          <ModelBubble key={`${roundKey}-${key}`} turn={turn} mode={mode} />
+                        ) : (
+                          <div
+                            key={`${roundKey}-${key}`}
+                            className="rounded-2xl border border-dashed border-line bg-surface/50 px-4 py-4 text-xs font-medium text-quaternary"
+                          >
+                            No response this round
+                          </div>
+                        );
+                      })
+                    : null}
+                </Fragment>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       {mode === "regular" && discussion.completionReason === "all_agents_refrained" ? (
         <div className="rounded-xl border border-line bg-subtle px-3 py-2 text-sm font-semibold text-secondary" role="status">
           All models refrained in round {discussion.endedAtRound}. The council ended the debate early.
@@ -120,6 +153,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           Building auditable summary...
         </div>
       ) : null}
+      {/* Final summary stays full-width (outside the horizontal scroll), unchanged. */}
       {brief || (liveBrief?.content && mode === "regular") ? (
         <section className="space-y-3">
           <StageMarker label={summaryStageLabel(brief, liveBrief, mode)} />
@@ -143,6 +177,38 @@ function mergeTurns(turns, liveTurns) {
   const rows = new Map(turns.map((turn) => [turn.id, turn]));
   liveTurns.forEach((turn) => rows.set(turn.id, turn));
   return [...rows.values()].sort((left, right) => left.round - right.round || left.createdAt?.localeCompare(right.createdAt ?? "") || 0);
+}
+
+// Identifies a model across turns (columns key). Prefer the Mesh model id
+// string so columns align with discussion.models; fall back to short name.
+function modelKey(model) {
+  if (typeof model === "string") return model;
+  return model?.id ?? shortModelName(model);
+}
+
+// Builds the ordered column list: models in the discussion's declared order
+// first, then any others in first-appearance order. Only models that have at
+// least one turn become columns.
+function buildModelColumns(turns, modelIds) {
+  const modelByKey = new Map();
+  const appearance = [];
+  for (const turn of turns) {
+    const model = turn.model;
+    if (!model) continue;
+    const key = modelKey(model);
+    if (!modelByKey.has(key)) {
+      modelByKey.set(key, model);
+      appearance.push(key);
+    }
+  }
+  const orderedKeys = [];
+  for (const id of modelIds ?? []) {
+    if (modelByKey.has(id) && !orderedKeys.includes(id)) orderedKeys.push(id);
+  }
+  for (const key of appearance) {
+    if (!orderedKeys.includes(key)) orderedKeys.push(key);
+  }
+  return orderedKeys.map((key) => ({ key, model: modelByKey.get(key) }));
 }
 
 function emptyBriefPayload(outcome) {

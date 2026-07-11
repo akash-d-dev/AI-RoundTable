@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ZodError } from "zod";
-import { CONTEXT_WINDOW, regularTurnPayloadSchema, turnPayloadSchema } from "../../../shared/contracts.js";
+import { auditableParticipantWireSchema, CONTEXT_WINDOW, regularTurnPayloadSchema, turnPayloadSchema } from "../../../shared/contracts.js";
 import {
   buildCritiqueMessages,
   buildRegularDebateMessages,
@@ -8,10 +7,11 @@ import {
   buildRoundZeroMessages,
   isRegularRefrainResponse,
   isRefrainResponse,
+  participantResponseFormat,
   REFRAIN_TOKEN,
 } from "../prompts/participant.js";
 import { shortModelName } from "../../../shared/model-labels.js";
-import { compactError, safeJsonParse } from "./json.js";
+import { compactError, parseJsonResult } from "./json.js";
 import { fallbackBriefFromTurns, OrganizerService } from "./organizer.js";
 import { buildExchangeContext } from "./conversation-history.js";
 import {
@@ -397,22 +397,22 @@ export class DiscussionOrchestrator {
         phase: "independent",
       }),
     ]));
+    const messages = discussion.mode === "regular"
+      ? buildRegularRoundZeroMessages({
+          question: discussion.question,
+          context: discussion.context,
+          model: "each selected model",
+          participantCount: discussion.models.length,
+        })
+      : buildRoundZeroMessages({
+          question: discussion.question,
+          context: discussion.context,
+          alias: "independent participant",
+          participantCount: discussion.models.length,
+        });
     let rows;
     try {
       const compare = this.meshGateway.compareInitialStream?.bind(this.meshGateway) ?? this.meshGateway.compareInitial.bind(this.meshGateway);
-      const messages = discussion.mode === "regular"
-        ? buildRegularRoundZeroMessages({
-            question: discussion.question,
-            context: discussion.context,
-            model: "each selected model",
-            participantCount: discussion.models.length,
-          })
-        : buildRoundZeroMessages({
-            question: discussion.question,
-            context: discussion.context,
-            alias: "independent participant",
-            participantCount: discussion.models.length,
-          });
       assertPromptFits(messages, discussion.mode);
       rows = await compare({
         models: discussion.models,
@@ -440,25 +440,37 @@ export class DiscussionOrchestrator {
     });
 
     return Promise.all(rows.map(async (row) => {
+      let content = row.content;
+      let error = row.error;
+      if (!error && discussion.mode === "auditable") {
+        try {
+          content = await this.validateOrRepairAuditableContent({
+            discussion,
+            model: row.model,
+            messages,
+            content,
+            round: 0,
+            signal,
+          });
+        } catch (validationError) {
+          logAuditableError("opening response validation failed", validationError, {
+            discussionId: discussion.id,
+            model: row.model,
+            round: 0,
+          });
+          content = "";
+          error = PUBLIC_TURN_ERROR;
+        }
+      }
       const turnInput = {
         discussion,
         draft: draftsByModel.get(row.model),
-        content: row.content,
-        error: row.error,
+        content,
+        error,
         latencyMs: row.latencyMs ?? Date.now() - startedAt,
         signal,
       };
-      try {
-        return await this.finishTurnStream(turnInput);
-      } catch (error) {
-        if (!(error instanceof ZodError) || discussion.mode !== "auditable") throw error;
-        logAuditableError("opening response validation failed", error, {
-          discussionId: discussion.id,
-          model: row.model,
-          round: 0,
-        });
-        return this.finishTurnStream({ ...turnInput, content: "", error: PUBLIC_TURN_ERROR });
-      }
+      return this.finishTurnStream(turnInput);
     }));
   }
 
@@ -536,7 +548,7 @@ export class DiscussionOrchestrator {
   async recordTurn({ id = randomUUID(), discussionId, model, alias, round, phase, content, error, latencyMs, mode, signal, status }) {
     if (this.isStopped(discussionId, signal)) return null;
     const refrained = !error && round > 0 && (
-      mode === "regular" ? isRegularRefrainResponse(content) : isRefrainResponse(content)
+      mode === "regular" ? isRegularRefrainResponse(content) : isAuditableRefrainResponse(content)
     );
     const payload = error
       ? {}
@@ -570,11 +582,30 @@ export class DiscussionOrchestrator {
 
   async completeParticipant({ discussion, model, messages, round, phase, signal, onDelta }) {
     assertPromptFits(messages, discussion.mode);
+    const responseFormat = discussion.mode === "auditable" ? participantResponseFormat : undefined;
+    let content;
+    try {
+      content = await this.requestParticipantContent({ discussion, model, messages, round, phase, responseFormat, signal, onDelta });
+    } catch (error) {
+      if (!responseFormat || !isUnsupportedStructuredOutputError(error)) throw error;
+      logAuditableError("provider rejected strict structured outputs; using application validation", error, {
+        discussionId: discussion.id,
+        model,
+        round,
+      });
+      content = await this.requestParticipantContent({ discussion, model, messages, round, phase, responseFormat: undefined, signal, onDelta });
+    }
+    if (discussion.mode === "regular") return content;
+    return this.validateOrRepairAuditableContent({ discussion, model, messages, content, round, signal });
+  }
+
+  async requestParticipantContent({ discussion, model, messages, round, phase, responseFormat, signal, onDelta }) {
     if (discussion.tools?.internet) {
       return this.toolCallingService.stream({
         model,
         messages,
         mode: discussion.mode,
+        responseFormat,
         signal,
         onToolEvent: this.createToolEventHandler(discussion, { model, round, phase }),
         onDelta,
@@ -582,7 +613,60 @@ export class DiscussionOrchestrator {
     }
     return discussion.mode === "regular"
       ? (this.meshGateway.streamText?.bind(this.meshGateway) ?? this.meshGateway.completeText.bind(this.meshGateway))({ model, messages, mode: discussion.mode, signal, onDelta })
-      : (this.meshGateway.streamJson?.bind(this.meshGateway) ?? this.meshGateway.completeJson.bind(this.meshGateway))({ model, messages, mode: discussion.mode, signal, onDelta });
+      : (this.meshGateway.streamJson?.bind(this.meshGateway) ?? this.meshGateway.completeJson.bind(this.meshGateway))({ model, messages, responseFormat, mode: discussion.mode, signal, onDelta });
+  }
+
+  async validateOrRepairAuditableContent({ discussion, model, messages, content, round, signal }) {
+    const firstAttempt = parseAuditableWireContent(content, round);
+    if (firstAttempt.success) return content;
+
+    logAuditableError("participant schema repair requested", firstAttempt.error, {
+      discussionId: discussion.id,
+      model,
+      round,
+    });
+    const repairMessages = [
+      ...messages,
+      { role: "assistant", content },
+      {
+        role: "user",
+        content: [
+          "Your previous response did not match the required JSON schema.",
+          "Return one corrected JSON object only. Preserve the substantive position and claims. Do not add commentary or markdown.",
+          round === 0 ? "This is the mandatory opening round, so refrained must be false." : "Use refrained=true only if no useful contribution remains.",
+          `Validation error: ${firstAttempt.error.message}`,
+        ].join("\n"),
+      },
+    ];
+    assertPromptFits(repairMessages, discussion.mode);
+    let repair;
+    try {
+      repair = await this.meshGateway.completeJson({
+        model,
+        messages: repairMessages,
+        responseFormat: participantResponseFormat,
+        mode: discussion.mode,
+        signal,
+      });
+    } catch (error) {
+      if (!isUnsupportedStructuredOutputError(error)) throw error;
+      logAuditableError("provider rejected strict repair schema; using application validation", error, {
+        discussionId: discussion.id,
+        model,
+        round,
+      });
+      repair = await this.meshGateway.completeJson({
+        model,
+        messages: repairMessages,
+        mode: discussion.mode,
+        signal,
+      });
+    }
+    const repairedAttempt = parseAuditableWireContent(repair, round);
+    if (!repairedAttempt.success) {
+      throw new Error(`Participant returned invalid structured output after repair: ${repairedAttempt.error.message}`);
+    }
+    return repair;
   }
 
   startTurnStream({ discussion, model, alias, round, phase }) {
@@ -739,11 +823,35 @@ function prefixClaimIds(claims, model, round) {
 }
 
 function parseAuditablePayload(content, model, round) {
-  const parsed = safeJsonParse(content, {});
+  const result = parseJsonResult(content);
+  if (!result.success || !result.value || typeof result.value !== "object" || Array.isArray(result.value)) {
+    throw result.error ?? new Error("Participant returned invalid JSON.");
+  }
+  const parsed = result.value;
   return turnPayloadSchema.parse({
     ...normalizeAuditablePayload(parsed),
     claims: prefixClaimIds(normalizeClaims(parsed.claims), model, round),
   });
+}
+
+function parseAuditableWireContent(content, round) {
+  if (round > 0 && isRefrainResponse(content)) {
+    return { success: true, value: { refrained: true } };
+  }
+  const parsed = parseJsonResult(content);
+  if (!parsed.success) return parsed;
+  const validated = auditableParticipantWireSchema.safeParse(parsed.value);
+  if (!validated.success) return { success: false, error: validated.error };
+  if (round === 0 && validated.data.refrained) {
+    return { success: false, error: new Error("Opening-round responses cannot refrain.") };
+  }
+  return { success: true, value: validated.data };
+}
+
+function isAuditableRefrainResponse(content) {
+  if (isRefrainResponse(content)) return true;
+  const parsed = parseJsonResult(content);
+  return Boolean(parsed.success && parsed.value?.refrained === true);
 }
 
 function normalizeAuditablePayload(payload) {
@@ -790,6 +898,11 @@ function normalizeModelText(value) {
 
 function logAuditableError(message, error, context) {
   console.error(`[council] ${message}`, context, error);
+}
+
+function isUnsupportedStructuredOutputError(error) {
+  return /(?:response.?format|json.?schema|structured output).*(?:unsupported|not supported|invalid)|(?:unsupported|not supported).*(?:response.?format|json.?schema|structured output)/i
+    .test(compactError(error));
 }
 
 function isSpokenTurn(turn) {

@@ -23,6 +23,7 @@ describe("model roster", () => {
     expect(CURATED_MODELS.map(({ id, label }) => ({ id, label }))).toEqual(expect.arrayContaining([
       { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning" },
       { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini" },
+      { id: "google/gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite" },
     ]));
     expect(CURATED_MODELS.map((model) => model.id)).not.toContain("anthropic/claude-3-haiku");
     expect(CURATED_MODELS.map((model) => model.id)).not.toContain("google/gemini-2.5-flash");

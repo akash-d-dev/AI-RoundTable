@@ -6,6 +6,7 @@ import {
   buildRoundZeroMessages,
   isRegularRefrainResponse,
   isRefrainResponse,
+  participantResponseFormat,
 } from "./participant.js";
 
 describe("regular participant prompts", () => {
@@ -114,7 +115,7 @@ describe("auditable participant prompts", () => {
     expect(opening[0].content).toContain("substantive opening position");
     expect(opening[0].content).toContain("Test any factual premise");
     expect(opening[0].content).toContain("not directly to the user");
-    expect(critique[0].content).toContain("[[REFRAIN]]");
+    expect(critique[0].content).toContain("refrained=true");
     expect(critique[0].content).toContain("Reconsider speaking in every later round");
     expect(critique[0].content).toContain("Answer questions addressed to you");
     expect(critique[0].content).toContain("Acknowledge material agreements");
@@ -127,5 +128,22 @@ describe("auditable participant prompts", () => {
     expect(critiqueInput.backgroundMemory).toContain("backend engineer");
     expect(critiqueInput).not.toHaveProperty("context");
     expect(critiqueInput.question).toBe("Choose.");
+  });
+
+  it("exports a strict JSON Schema response format with every wire field required", () => {
+    expect(participantResponseFormat).toMatchObject({
+      type: "json_schema",
+      json_schema: {
+        name: "auditable_participant_turn",
+        strict: true,
+        schema: { type: "object", additionalProperties: false },
+      },
+    });
+    expect(participantResponseFormat.json_schema.schema.required).toEqual(expect.arrayContaining([
+      "refrained",
+      "position",
+      "claims",
+      "changedPosition",
+    ]));
   });
 });

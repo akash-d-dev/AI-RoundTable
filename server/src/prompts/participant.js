@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { auditableParticipantWireSchema } from "../../../shared/contracts.js";
 import { shortModelName } from "../../../shared/model-labels.js";
 import {
   adaptiveDepthInstructions,
@@ -17,6 +19,7 @@ export function buildRoundZeroMessages({ question, context, alias, participantCo
         ...adaptiveDepthInstructions({ structured: true }),
         "Give an independent position before seeing other models.",
         "You must provide a substantive opening position; skipping this opening turn is not allowed.",
+        "Set refrained to false in this mandatory opening round.",
         "Preserve uncertainty. Do not overstate consensus. Label assumptions.",
         "Test any factual premise that materially affects the answer instead of automatically accepting it.",
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only the current question and directly relevant background memory.",
@@ -61,7 +64,7 @@ export function buildCritiqueMessages({
         "Test shared factual premises, especially when agreement may come from copying the same unsupported assumption.",
         refrainInstruction(),
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only the current question, directly relevant background memory, and peer turns.",
-        "Unless refraining, return JSON only. No markdown.",
+        "Always return the required JSON object. No markdown.",
       ].join("\n"),
     },
     {
@@ -153,6 +156,17 @@ export function buildRegularDebateMessages({
 
 export const REFRAIN_TOKEN = "[[REFRAIN]]";
 
+const { $schema: _schemaVersion, ...participantJsonSchema } = z.toJSONSchema(auditableParticipantWireSchema);
+
+export const participantResponseFormat = {
+  type: "json_schema",
+  json_schema: {
+    name: "auditable_participant_turn",
+    strict: true,
+    schema: participantJsonSchema,
+  },
+};
+
 export function isRefrainResponse(content) {
   return typeof content === "string" && content.trim().toUpperCase() === REFRAIN_TOKEN;
 }
@@ -167,7 +181,7 @@ export function isRegularRefrainResponse(content) {
 
 function refrainInstruction() {
   return [
-    `Refrain only when no useful disagreement, unanswered question, new evidence, refinement, or correction remains. Reply with exactly ${REFRAIN_TOKEN} and nothing else.`,
+    "Refrain only when no useful disagreement, unanswered question, new evidence, refinement, or correction remains. Return the required JSON object with refrained=true, every string empty, every array empty, and changedPosition=false.",
     "If every model refrains in the same round, the council ends immediately.",
     "If any model speaks, your refrain skips only this turn. Reconsider speaking in every later round.",
   ].join("\n");
@@ -213,6 +227,7 @@ function publicTurn(turn) {
 
 function participantShapeDescription() {
   return {
+    refrained: false,
     position: "Current debate position stated to peer participants, with only the reasoning needed to make it auditable.",
     claims: [
       {

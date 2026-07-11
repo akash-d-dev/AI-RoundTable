@@ -7,7 +7,7 @@ export const MODEL_LIMITS = {
 
 export const ROUND_LIMITS = {
   min: 1,
-  max: 10,
+  max: 5,
 };
 
 export const CONVERSATION_HISTORY_LIMITS = {
@@ -54,6 +54,12 @@ export const CURATED_MODELS = [
     label: "Grok 4.1 Fast Non-Reasoning",
     provider: "xAI",
     roleHint: "Fast current-events analyst",
+  },
+  {
+    id: "google/gemini-3.1-flash-lite-preview",
+    label: "Gemini 3.1 Flash Lite",
+    provider: "Google",
+    roleHint: "Fast lightweight responder",
   },
   {
     id: "amazon/nova-micro-v1",
@@ -145,6 +151,26 @@ const nullableModelDefault = (schema) => z.preprocess((value) => value === null 
 const modelString = () => nullableModelDefault(z.string().default(""));
 const modelStringArray = () => nullableModelDefault(z.array(z.string()).default([]));
 const modelBoolean = (defaultValue = false) => nullableModelDefault(z.boolean().default(defaultValue));
+
+export const auditableParticipantWireSchema = z.strictObject({
+  refrained: z.boolean(),
+  position: z.string(),
+  claims: z.array(z.strictObject({
+    id: z.string(),
+    text: z.string(),
+    confidence: z.enum(["low", "medium", "high"]),
+  })),
+  assumptions: z.array(z.string()),
+  uncertainties: z.array(z.string()),
+  risks: z.array(z.string()),
+  openQuestions: z.array(z.string()),
+  challengedClaimIds: z.array(z.string()),
+  strongestDisagreement: z.string(),
+  retainedDissent: z.string(),
+  newInsight: z.string(),
+  changedPosition: z.boolean(),
+  changeReason: z.string(),
+});
 
 export const turnPayloadSchema = z.object({
   refrained: modelBoolean(),

@@ -385,6 +385,7 @@ function fakeInitialTurns(models) {
   return models.map((model, index) => ({
     model,
     content: JSON.stringify({
+      refrained: false,
       position:
         index === 0
           ? "Start with a narrow MVP, prove one concrete decision workflow, then expand."
@@ -440,6 +441,7 @@ function fakeCompletion(model, messages) {
   }
   if (Array.isArray(last.peerTurns)) {
     return JSON.stringify({
+      refrained: false,
       position: "Keep the product centered on auditable decisions, with dissent preserved in the final brief.",
       claims: [
         {
