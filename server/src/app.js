@@ -27,6 +27,7 @@ export async function buildApp({
 
   await app.register(helmet, {
     crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+    crossOriginResourcePolicy: { policy: "cross-origin" },
     contentSecurityPolicy:
       config.env === "production"
         ? {
@@ -41,7 +42,11 @@ export async function buildApp({
         : false,
   });
 
-  await app.register(cors, { origin: true, credentials: true });
+  await app.register(cors, {
+    origin: true,
+    credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  });
 
   await app.register(rateLimit, {
     max: config.rateLimitMax,
