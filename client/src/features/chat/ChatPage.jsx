@@ -20,7 +20,19 @@ import {
   saveUserContext,
   startConversation,
 } from "../../lib/api.js";
-import { isAuthMessage, popupFeatures, subscribeToAuthChannel, subscribeToAuthStorage, waitForAuthenticatedUser } from "./auth-popup.js";
+import {
+  CLOSE_GRACE_MS,
+  classifyPopupClose,
+  isAuthMessage,
+  LOGIN_TIMEOUT_MS,
+  popupFeatures,
+  SESSION_POLL_INTERVAL_MS,
+  subscribeToAuthChannel,
+  subscribeToAuthStorage,
+  waitForAuthenticatedAccess,
+  waitForAuthenticatedUser,
+} from "./auth-popup.js";
+import { authLog } from "../../lib/auth-debug.js";
 import { CHAT_MODES, chatReducer, createChatState } from "./chat-state.js";
 import { buildChatPath, parseChatRoute } from "./chat-route.js";
 import { areAllRoundsCollapsed, collectRoundKeys, normalizeCollapseState, toggleAllRoundsState, toggleRoundState } from "./collapse-state.js";
@@ -214,6 +226,12 @@ export function ChatPage() {
       );
       let identity = await fetchIdentityPair();
       if (identity.isMismatched) identity = await fetchIdentityPair();
+      authLog("bootstrap:identity", {
+        hasUser: Boolean(identity.user),
+        accessAuthenticated: Boolean(identity.access?.authenticated),
+        isMismatched: identity.isMismatched,
+        error: identity.error || identity.accessError || null,
+      });
       const modelsResult = await modelsRequest;
       if (!isCurrent) return;
 
@@ -327,12 +345,17 @@ export function ChatPage() {
   async function acceptAuthenticatedUser(knownUser = null) {
     const intent = pendingLoginIntentRef.current;
     pendingLoginIntentRef.current = null;
-    const [{ user }, nextAccess] = await Promise.all([
-      knownUser ? Promise.resolve({ user: knownUser }) : getCurrentUser(),
-      getAccess(),
+    authLog("accept:start", { hasKnownUser: Boolean(knownUser) });
+    const [resolvedUser, nextAccess] = await Promise.all([
+      knownUser ?? waitForAuthenticatedUser(getCurrentUser),
+      waitForAuthenticatedAccess(getAccess),
     ]);
-    const authenticatedUser = knownUser ?? user;
-    if (!authenticatedUser || !nextAccess.authenticated) {
+    const authenticatedUser = knownUser ?? resolvedUser;
+    authLog("accept:resolved", {
+      hasUser: Boolean(authenticatedUser),
+      accessAuthenticated: Boolean(nextAccess?.authenticated),
+    });
+    if (!authenticatedUser || !nextAccess?.authenticated) {
       throw new Error("Google sign-in did not create a session. Please try again.");
     }
 
@@ -368,53 +391,65 @@ export function ChatPage() {
   function startLogin(intent = null) {
     loginCleanupRef.current?.();
     pendingLoginIntentRef.current = intent;
+    authLog("login:start", { intent: intent?.type ?? null });
     let popup = null;
-    let closeWatcher = null;
+    let pollTimer = null;
     let closeAuthChannel = null;
     let closeAuthStorage = null;
     let isSettled = false;
-    let isRecovering = false;
+    let isPolling = false;
+    const openedAt = Date.now();
+    let popupClosedAt = null;
     const cleanup = () => {
       window.removeEventListener("message", handleMessage);
       closeAuthChannel?.();
       closeAuthChannel = null;
       closeAuthStorage?.();
       closeAuthStorage = null;
-      if (closeWatcher) window.clearInterval(closeWatcher);
+      if (pollTimer) window.clearInterval(pollTimer);
+      pollTimer = null;
       if (loginCleanupRef.current === cleanup) loginCleanupRef.current = null;
     };
-    const finish = async (knownUser = null) => {
+    const stop = (reason, errorMessage = "") => {
       if (isSettled) return;
       isSettled = true;
+      authLog("login:stopped", { reason, errorMessage });
+      pendingLoginIntentRef.current = null;
+      cleanup();
+      setIsAuthenticating(false);
+      if (errorMessage) setAuth((current) => ({ ...current, error: errorMessage }));
+    };
+    const finish = async (knownUser, source) => {
+      if (isSettled) return;
+      isSettled = true;
+      authLog("login:session-detected", { source, email: knownUser?.email ?? null });
       cleanup();
       try {
-        const user = knownUser ?? (await waitForAuthenticatedUser(getCurrentUser));
-        if (!user) throw new Error("Google sign-in did not create a session. Please try again.");
-        await acceptAuthenticatedUser(user);
+        await acceptAuthenticatedUser(knownUser);
+        authLog("login:completed", { source });
       } catch (err) {
+        authLog("login:accept-failed", { source, error: err.message });
         pendingLoginIntentRef.current = null;
         setAuth((current) => ({ ...current, error: err.message }));
       } finally {
         setIsAuthenticating(false);
       }
     };
-    const handleAuthResult = (data) => {
+    const handleAuthResult = (data, source) => {
+      authLog("login:signal", { source, ok: data?.ok === true, message: data?.message ?? null });
       if (data?.ok === true) {
-        finish(data.user ?? null);
+        finish(data.user ?? null, source);
         return;
       }
-      pendingLoginIntentRef.current = null;
-      cleanup();
-      setIsAuthenticating(false);
-      setAuth((current) => ({ ...current, error: data?.message ?? "Google sign-in could not be completed." }));
+      stop("popup-reported-failure", data?.message ?? "Google sign-in could not be completed.");
     };
     const handleMessage = (event) => {
       if (!isAuthMessage(event, popup)) return;
-      handleAuthResult(event.data);
+      handleAuthResult(event.data, "postMessage");
     };
     const handleChannelMessage = (event) => {
       if (event.data?.type !== "ai-council:auth") return;
-      handleAuthResult(event.data);
+      handleAuthResult(event.data, "broadcast");
     };
 
     window.addEventListener("message", handleMessage);
@@ -422,26 +457,51 @@ export function ChatPage() {
     closeAuthStorage = subscribeToAuthStorage(handleChannelMessage);
     popup = window.open(apiUrl("/api/auth/google"), "ai-council-google-login", popupFeatures());
     if (!popup) {
-      pendingLoginIntentRef.current = null;
-      cleanup();
-      setAuth((current) => ({ ...current, error: "Your browser blocked the login popup. Please allow popups and try again." }));
+      authLog("login:popup-blocked");
+      stop("popup-blocked", "Your browser blocked the login popup. Please allow popups and try again.");
       return;
     }
+    authLog("login:popup-opened");
 
     setIsAuthenticating(true);
     setAuth((current) => ({ ...current, error: "" }));
-    closeWatcher = window.setInterval(async () => {
-      if (!popup.closed || isSettled || isRecovering) return;
-      isRecovering = true;
-      const user = await waitForAuthenticatedUser(getCurrentUser);
-      if (user) {
-        await finish(user);
+
+    // The popup's success signals are unreliable: Google's pages carry COOP
+    // headers that can sever `window.opener` (making `popup.closed` lie and
+    // postMessage a no-op), and the callback page lives on the API origin, so
+    // BroadcastChannel/storage events cannot cross to this app origin. The
+    // session poll below is the source of truth; signals only speed it up.
+    pollTimer = window.setInterval(async () => {
+      if (isSettled || isPolling) return;
+      const now = Date.now();
+
+      if (popup.closed && popupClosedAt === null) {
+        popupClosedAt = now;
+        const closeKind = classifyPopupClose({ openedAt, closedAt: now });
+        authLog("login:popup-close-signal", { afterMs: now - openedAt, closeKind });
+      }
+
+      if (now - openedAt > LOGIN_TIMEOUT_MS) {
+        stop("timeout", "Google sign-in timed out. Please try again.");
         return;
       }
-      pendingLoginIntentRef.current = null;
-      cleanup();
-      setIsAuthenticating(false);
-    }, 300);
+      const userClosed = popupClosedAt !== null
+        && classifyPopupClose({ openedAt, closedAt: popupClosedAt }) === "user-closed";
+      if (userClosed && now - popupClosedAt > CLOSE_GRACE_MS) {
+        stop("popup-closed-without-session");
+        return;
+      }
+
+      isPolling = true;
+      try {
+        const { user } = await getCurrentUser();
+        if (user) await finish(user, "session-poll");
+      } catch (err) {
+        authLog("login:poll-error", { error: err.message });
+      } finally {
+        isPolling = false;
+      }
+    }, SESSION_POLL_INTERVAL_MS);
     loginCleanupRef.current = cleanup;
   }
 

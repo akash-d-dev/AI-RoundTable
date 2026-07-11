@@ -1,0 +1,113 @@
+{"kind":"deck","id":"pr/45l6ec","name":"Deck"}
+{"kind":"layout","layoutId":"064fcc3e-e407-49df-baca-65c71af8b8a7","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"893dd482-92a6-433b-9ba1-155e75964b01","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/m9st9n","slide":1,"title":"MESH HACK 2026  |  MULTI-MODEL","textShapes":4}
+{"kind":"shape","id":"sh/n69kr2pw","slide":1,"bbox":[48,46,440,34]}
+{"kind":"textbox","id":"sh/m503yx8b","slide":1,"text":"MESH HACK 2026  |  MULTI-MODEL","textPreview":"MESH HACK 2026  |  MULTI-MODEL","textChars":30,"textLines":1,"bbox":[66,53,390,20]}
+{"kind":"textbox","id":"sh/xcb2xc7y","slide":1,"text":"AI\nRoundTable","textPreview":"AI | RoundTable","textChars":13,"textLines":2,"bbox":[62,184,570,175]}
+{"kind":"textbox","id":"sh/wb2l47qd","slide":1,"text":"Debate before you decide.","textPreview":"Debate before you decide.","textChars":25,"textLines":1,"bbox":[66,383,530,44]}
+{"kind":"textbox","id":"sh/vatkvmps","slide":1,"text":"A multi-model deliberation room built on Mesh.","textPreview":"A multi-model deliberation room built on Mesh.","textChars":46,"textLines":1,"bbox":[66,456,500,36]}
+{"kind":"image","id":"im/pkbyhsr6","slide":1,"name":"","alt":"Abstract AI models gathered around a luminous roundtable","bbox":[0,0,1280,720]}
+{"kind":"notes","id":"nt/m9st9n","slide":1,"text":""}
+{"kind":"slide","id":"sl/i4a7ma","slide":2,"title":"THE PROBLEM","textShapes":14}
+{"kind":"textbox","id":"sh/nq98j2d0","slide":2,"text":"THE PROBLEM","textPreview":"THE PROBLEM","textChars":11,"textLines":1,"bbox":[54,47,520,24]}
+{"kind":"textbox","id":"sh/8rips7el","slide":2,"text":"Parallel answers are not a decision.","textPreview":"Parallel answers are not a decision.","textChars":36,"textLines":1,"bbox":[52,86,1060,120]}
+{"kind":"shape","id":"sh/9srqlcv6","slide":2,"bbox":[52,210,1176,2]}
+{"kind":"textbox","id":"sh/at07uxwr","slide":2,"text":"AI RoundTable  |  Mesh Hack 2026","textPreview":"AI RoundTable  |  Mesh Hack 2026","textChars":32,"textLines":1,"bbox":[52,670,360,22]}
+{"kind":"textbox","id":"sh/vu98n2dc","slide":2,"text":"02","textPreview":"02","textChars":2,"textLines":1,"bbox":[1180,670,45,22]}
+{"kind":"textbox","id":"sh/wvi9w7ux","slide":2,"text":"Running several models is useful. But users still have to judge which response is right, what was challenged, and where the conclusion came from.","textPreview":"Running several models is useful. But users still have to judge which response is right, what was challenged, and where the conclusion ca...","textChars":145,"textLines":1,"bbox":[54,226,1040,76]}
+{"kind":"shape","id":"sh/xwrqpcvi","slide":2,"name":"node-1","bbox":[54,365,320,278]}
+{"kind":"shape","id":"sh/ixkryhcn","slide":2,"bbox":[80,391,46,46]}
+{"kind":"textbox","id":"sh/jit8rmd8","slide":2,"text":"1","textPreview":"1","textChars":1,"textLines":1,"bbox":[80,400,46,24]}
+{"kind":"textbox","id":"sh/jut4v6pc","slide":2,"text":"Compare","textPreview":"Compare","textChars":7,"textLines":1,"bbox":[80,463,260,34]}
+{"kind":"textbox","id":"sh/i9kn2187","slide":2,"text":"Scan different answers side by side.","textPreview":"Scan different answers side by side.","textChars":36,"textLines":1,"bbox":[80,509,260,96]}
+{"kind":"shape","id":"sh/5wbmxw7i","slide":2,"name":"node-2","bbox":[480,365,320,278]}
+{"kind":"shape","id":"sh/kv254rqx","slide":2,"bbox":[506,391,46,46]}
+{"kind":"textbox","id":"sh/v694rmpg","slide":2,"text":"2","textPreview":"2","textChars":1,"textLines":1,"bbox":[506,400,46,24]}
+{"kind":"textbox","id":"sh/a50nyh8v","slide":2,"text":"Guess","textPreview":"Guess","textChars":5,"textLines":1,"bbox":[506,463,260,34]}
+{"kind":"textbox","id":"sh/x8rmtw7m","slide":2,"text":"Infer which model deserves trust.","textPreview":"Infer which model deserves trust.","textChars":33,"textLines":1,"bbox":[506,509,260,96]}
+{"kind":"shape","id":"sh/w7i50rq1","slide":2,"name":"node-3","bbox":[906,365,320,278]}
+{"kind":"shape","id":"sh/f2do3qpk","slide":2,"bbox":[932,391,46,46]}
+{"kind":"textbox","id":"sh/u14naloz","slide":2,"text":"3","textPreview":"3","textChars":1,"textLines":1,"bbox":[932,400,46,24]}
+{"kind":"textbox","id":"sh/a98zi9wj","slide":2,"text":"Lose dissent","textPreview":"Lose dissent","textChars":12,"textLines":1,"bbox":[932,463,260,34]}
+{"kind":"textbox","id":"sh/bahgred4","slide":2,"text":"Miss the objections that could change the call.","textPreview":"Miss the objections that could change the call.","textChars":47,"textLines":1,"bbox":[932,509,260,96]}
+{"kind":"notes","id":"nt/i4a7ma","slide":2,"text":""}
+{"kind":"slide","id":"sl/1ysq2k","slide":3,"title":"THE PRODUCT","textShapes":13}
+{"kind":"textbox","id":"sh/9wzip4zu","slide":3,"text":"THE PRODUCT","textPreview":"THE PRODUCT","textChars":11,"textLines":1,"bbox":[54,47,520,24]}
+{"kind":"textbox","id":"sh/m98zep03","slide":3,"text":"One question becomes a structured AI council.","textPreview":"One question becomes a structured AI council.","textChars":45,"textLines":1,"bbox":[52,86,1060,120]}
+{"kind":"shape","id":"sh/nah0nuho","slide":3,"bbox":[52,210,1176,2]}
+{"kind":"textbox","id":"sh/076hcfix","slide":3,"text":"AI RoundTable  |  Mesh Hack 2026","textPreview":"AI RoundTable  |  Mesh Hack 2026","textChars":32,"textLines":1,"bbox":[52,670,360,22]}
+{"kind":"textbox","id":"sh/l8zilkzi","slide":3,"text":"03","textPreview":"03","textChars":2,"textLines":1,"bbox":[1180,670,45,22]}
+{"kind":"shape","id":"sh/e5ozap07","slide":3,"bbox":[170,430,860,2]}
+{"kind":"shape","id":"sh/z6x0juhs","slide":3,"bbox":[70,360,190,190]}
+{"kind":"textbox","id":"sh/k3a1ojih","slide":3,"text":"ASK","textPreview":"ASK","textChars":3,"textLines":1,"bbox":[95,409,140,30]}
+{"kind":"textbox","id":"sh/54jixoz2","slide":3,"text":"1","textPreview":"1","textChars":1,"textLines":1,"bbox":[95,450,140,50]}
+{"kind":"textbox","id":"sh/18jmxc7a","slide":3,"text":"Choose 2-5 models and your question.","textPreview":"Choose 2-5 models and your question.","textChars":36,"textLines":1,"bbox":[35,575,260,58]}
+{"kind":"shape","id":"sh/07qlo7qp","slide":3,"bbox":[480,360,190,190]}
+{"kind":"textbox","id":"sh/f6h4v2p4","slide":3,"text":"DELIBERATE","textPreview":"DELIBERATE","textChars":10,"textLines":1,"bbox":[505,409,140,30]}
+{"kind":"textbox","id":"sh/el83mh8j","slide":3,"text":"2","textPreview":"2","textChars":1,"textLines":1,"bbox":[505,450,140,50]}
+{"kind":"textbox","id":"sh/dkzmtc7y","slide":3,"text":"Models answer independently, then critique.","textPreview":"Models answer independently, then critique.","textChars":43,"textLines":1,"bbox":[445,575,260,58]}
+{"kind":"shape","id":"sh/sjqlk7qd","slide":3,"bbox":[890,360,190,190]}
+{"kind":"textbox","id":"sh/rih4r2ps","slide":3,"text":"DECIDE","textPreview":"DECIDE","textChars":6,"textLines":1,"bbox":[915,409,140,30]}
+{"kind":"textbox","id":"sh/qh83ix8n","slide":3,"text":"3","textPreview":"3","textChars":1,"textLines":1,"bbox":[915,450,140,50]}
+{"kind":"textbox","id":"sh/xg3m5w7i","slide":3,"text":"Get a concise conclusion with the reasoning visible.","textPreview":"Get a concise conclusion with the reasoning visible.","textChars":52,"textLines":1,"bbox":[855,575,260,58]}
+{"kind":"notes","id":"nt/1ysq2k","slide":3,"text":""}
+{"kind":"slide","id":"sl/btf06v","slide":4,"title":"WHY IT IS DIFFERENT","textShapes":13}
+{"kind":"textbox","id":"sh/it4b2p0r","slide":4,"text":"WHY IT IS DIFFERENT","textPreview":"WHY IT IS DIFFERENT","textChars":19,"textLines":1,"bbox":[54,47,520,24]}
+{"kind":"textbox","id":"sh/5gvud4z2","slide":4,"text":"The answer is a debate outcome, not a model vote.","textPreview":"The answer is a debate outcome, not a model vote.","textChars":49,"textLines":1,"bbox":[52,86,1060,120]}
+{"kind":"shape","id":"sh/4fmt4zix","slide":4,"bbox":[52,210,1176,2]}
+{"kind":"textbox","id":"sh/vqtc7uh0","slide":4,"text":"AI RoundTable  |  Mesh Hack 2026","textPreview":"AI RoundTable  |  Mesh Hack 2026","textChars":32,"textLines":1,"bbox":[52,670,360,22]}
+{"kind":"textbox","id":"sh/upkbyp0f","slide":4,"text":"04","textPreview":"04","textChars":2,"textLines":1,"bbox":[1180,670,45,22]}
+{"kind":"shape","id":"sh/hsvu9kz6","slide":4,"bbox":[54,237,1140,96]}
+{"kind":"textbox","id":"sh/wr2t0zil","slide":4,"text":"Round zero","textPreview":"Round zero","textChars":10,"textLines":1,"bbox":[80,261,175,28]}
+{"kind":"textbox","id":"sh/7mtc3ah4","slide":4,"text":"Independent answers","textPreview":"Independent answers","textChars":19,"textLines":1,"bbox":[300,255,310,32]}
+{"kind":"textbox","id":"sh/mlkbu50j","slide":4,"text":"Every model starts without being influenced by the others.","textPreview":"Every model starts without being influenced by the others.","textChars":58,"textLines":1,"bbox":[650,255,500,60]}
+{"kind":"shape","id":"sh/onq9cvit","slide":4,"bbox":[54,365,1140,96]}
+{"kind":"textbox","id":"sh/poza5gje","slide":4,"text":"Deliberation","textPreview":"Deliberation","textChars":12,"textLines":1,"bbox":[80,389,175,28]}
+{"kind":"textbox","id":"sh/2l8ral0n","slide":4,"text":"Critiques and counterarguments","textPreview":"Critiques and counterarguments","textChars":30,"textLines":1,"bbox":[300,383,310,32]}
+{"kind":"textbox","id":"sh/3mhs3q18","slide":4,"text":"Models react to claims, surface tradeoffs, and preserve dissent.","textPreview":"Models react to claims, surface tradeoffs, and preserve dissent.","textChars":64,"textLines":1,"bbox":[650,383,500,60]}
+{"kind":"shape","id":"sh/gjq98bih","slide":4,"bbox":[54,493,1140,96]}
+{"kind":"textbox","id":"sh/1kza1gj2","slide":4,"text":"Synthesis","textPreview":"Synthesis","textChars":9,"textLines":1,"bbox":[80,517,175,28]}
+{"kind":"textbox","id":"sh/ehor61kr","slide":4,"text":"A constrained organizer brief","textPreview":"A constrained organizer brief","textChars":29,"textLines":1,"bbox":[300,511,310,32]}
+{"kind":"textbox","id":"sh/fixsz61c","slide":4,"text":"The final brief points back to the exact turns behind each claim.","textPreview":"The final brief points back to the exact turns behind each claim.","textChars":65,"textLines":1,"bbox":[650,511,500,60]}
+{"kind":"notes","id":"nt/btf06v","slide":4,"text":""}
+{"kind":"slide","id":"sl/7byry0","slide":5,"title":"TWO WAYS TO USE IT","textShapes":14}
+{"kind":"textbox","id":"sh/z25cjuxc","slide":5,"text":"TWO WAYS TO USE IT","textPreview":"TWO WAYS TO USE IT","textChars":18,"textLines":1,"bbox":[54,47,520,24]}
+{"kind":"textbox","id":"sh/k3etszex","slide":5,"text":"Explore quickly. Audit when the decision matters.","textPreview":"Explore quickly. Audit when the decision matters.","textChars":49,"textLines":1,"bbox":[52,86,1060,120]}
+{"kind":"shape","id":"sh/l4nul4vi","slide":5,"bbox":[52,210,1176,2]}
+{"kind":"textbox","id":"sh/adcbm5wv","slide":5,"text":"AI RoundTable  |  Mesh Hack 2026","textPreview":"AI RoundTable  |  Mesh Hack 2026","textChars":32,"textLines":1,"bbox":[52,670,360,22]}
+{"kind":"textbox","id":"sh/belcvaxg","slide":5,"text":"05","textPreview":"05","textChars":2,"textLines":1,"bbox":[1180,670,45,22]}
+{"kind":"shape","id":"sh/czutofe1","slide":5,"bbox":[54,250,545,350]}
+{"kind":"textbox","id":"sh/x0nuhkfm","slide":5,"text":"Regular","textPreview":"Regular","textChars":7,"textLines":1,"bbox":[92,292,350,44]}
+{"kind":"textbox","id":"sh/u9gby9wz","slide":5,"text":"For rapid exploration","textPreview":"For rapid exploration","textChars":21,"textLines":1,"bbox":[92,348,410,30]}
+{"kind":"shape","id":"sh/vapcredk","slide":5,"bbox":[94,420,12,12]}
+{"kind":"textbox","id":"sh/futgj2ls","slide":5,"text":"Real model names","textPreview":"Real model names","textChars":16,"textLines":1,"bbox":[122,410,410,30]}
+{"kind":"shape","id":"sh/etkfaxk7","slide":5,"bbox":[94,470,12,12]}
+{"kind":"textbox","id":"sh/1wbylc3i","slide":5,"text":"Free-form council debate","textPreview":"Free-form council debate","textChars":24,"textLines":1,"bbox":[122,460,410,30]}
+{"kind":"shape","id":"sh/0v2xc72d","slide":5,"bbox":[94,520,12,12]}
+{"kind":"textbox","id":"sh/nitgnmlo","slide":5,"text":"Short council conclusion","textPreview":"Short council conclusion","textChars":24,"textLines":1,"bbox":[122,510,410,30]}
+{"kind":"shape","id":"sh/2hkfehk3","slide":5,"bbox":[653,250,545,350]}
+{"kind":"textbox","id":"sh/pkvypw3u","slide":5,"text":"Auditable","textPreview":"Auditable","textChars":9,"textLines":1,"bbox":[691,292,350,44]}
+{"kind":"textbox","id":"sh/ojmhgr29","slide":5,"text":"For decisions that need evidence","textPreview":"For decisions that need evidence","textChars":32,"textLines":1,"bbox":[691,348,410,30]}
+{"kind":"shape","id":"sh/bmdgrml0","slide":5,"bbox":[693,420,12,12]}
+{"kind":"textbox","id":"sh/al4zihkf","slide":5,"text":"Independent first responses","textPreview":"Independent first responses","textChars":27,"textLines":1,"bbox":[721,410,410,30]}
+{"kind":"shape","id":"sh/6hojql4n","slide":5,"bbox":[693,470,12,12]}
+{"kind":"textbox","id":"sh/7ih0jq58","slide":5,"text":"Peer critiques under neutral labels","textPreview":"Peer critiques under neutral labels","textChars":35,"textLines":1,"bbox":[721,460,410,30]}
+{"kind":"shape","id":"sh/8jq1svmd","slide":5,"bbox":[693,520,12,12]}
+{"kind":"textbox","id":"sh/tkzil0ny","slide":5,"text":"Claim-to-turn citations","textPreview":"Claim-to-turn citations","textChars":23,"textLines":1,"bbox":[721,510,410,30]}
+{"kind":"notes","id":"nt/7byry0","slide":5,"text":""}
+{"kind":"slide","id":"sl/l6sedu","slide":6,"title":"BUILT ON MESH","textShapes":10}
+{"kind":"textbox","id":"sh/1czylsj6","slide":6,"text":"BUILT ON MESH","textPreview":"BUILT ON MESH","textChars":13,"textLines":1,"bbox":[58,54,260,24]}
+{"kind":"textbox","id":"sh/e98fqx0f","slide":6,"text":"Mesh makes the council possible.","textPreview":"Mesh makes the council possible.","textChars":32,"textLines":1,"bbox":[54,102,870,80]}
+{"kind":"shape","id":"sh/zahgji10","slide":6,"bbox":[54,280,340,210]}
+{"kind":"textbox","id":"sh/c7qxoni9","slide":6,"text":"Compare API","textPreview":"Compare API","textChars":11,"textLines":1,"bbox":[82,320,270,32]}
+{"kind":"textbox","id":"sh/d8zyhsju","slide":6,"text":"Fans out independent round-zero answers in parallel.","textPreview":"Fans out independent round-zero answers in parallel.","textChars":52,"textLines":1,"bbox":[82,375,275,70]}
+{"kind":"shape","id":"sh/q5ofmdkj","slide":6,"bbox":[444,280,340,210]}
+{"kind":"textbox","id":"sh/r6hwfi1o","slide":6,"text":"Chat Completions","textPreview":"Chat Completions","textChars":16,"textLines":1,"bbox":[472,320,270,32]}
+{"kind":"textbox","id":"sh/436xk32d","slide":6,"text":"Powers model critique rounds and organizer synthesis.","textPreview":"Powers model critique rounds and organizer synthesis.","textChars":53,"textLines":1,"bbox":[472,375,275,70]}
+{"kind":"shape","id":"sh/p4fed8jy","slide":6,"bbox":[834,280,340,210]}
+{"kind":"textbox","id":"sh/hkr6d8ne","slide":6,"text":"Server-side orchestration","textPreview":"Server-side orchestration","textChars":25,"textLines":1,"bbox":[862,320,270,32]}
+{"kind":"textbox","id":"sh/gjip4369","slide":6,"text":"Keeps keys private while streaming the discussion live.","textPreview":"Keeps keys private while streaming the discussion live.","textChars":55,"textLines":1,"bbox":[862,375,275,70]}
+{"kind":"textbox","id":"sh/fi9oby5o","slide":6,"text":"Ask harder questions. Keep the dissent.","textPreview":"Ask harder questions. Keep the dissent.","textChars":39,"textLines":1,"bbox":[54,570,890,58]}
+{"kind":"textbox","id":"sh/uh072to3","slide":6,"text":"AI RoundTable: Debate Before You Decide","textPreview":"AI RoundTable: Debate Before You Decide","textChars":39,"textLines":1,"bbox":[58,665,480,22]}
+{"kind":"notes","id":"nt/l6sedu","slide":6,"text":""}
