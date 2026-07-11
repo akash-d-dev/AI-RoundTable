@@ -355,13 +355,18 @@ export function chatReducer(state, action) {
       {
         const workspace = applyConversationSnapshot(state.workspaces[action.mode], action.snapshot);
         const toolAccess = action.toolAccess ? { ...workspace.toolAccess, ...action.toolAccess } : workspace.toolAccess;
-      return {
-        ...state,
-        workspaces: {
-          ...state.workspaces,
-          [action.mode]: { ...workspace, toolAccess },
-        },
-      };
+        const nextWorkspace = { ...workspace, toolAccess };
+        return {
+          ...state,
+          workspaces: {
+            ...state.workspaces,
+            [action.mode]: nextWorkspace,
+          },
+          histories: {
+            ...state.histories,
+            [action.mode]: reconcileHistoryWithWorkspace(state.histories[action.mode], nextWorkspace),
+          },
+        };
       }
     case "workspace/optimistic-start":
       return {

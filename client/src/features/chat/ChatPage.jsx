@@ -131,9 +131,9 @@ export function ChatPage() {
     return contexts;
   }, []);
 
-  const loadHistoryPage = useCallback(async (targetMode, { append = false, cursor = null } = {}) => {
+  const loadHistoryPage = useCallback(async (targetMode, { append = false, cursor = null, silent = false } = {}) => {
     const requestId = ++historyRequestRef.current[targetMode];
-    dispatch({ type: "history/loading", mode: targetMode });
+    if (!silent) dispatch({ type: "history/loading", mode: targetMode });
     try {
       const page = await listConversations({ mode: targetMode, cursor, limit: 20 });
       if (requestId !== historyRequestRef.current[targetMode]) return;
@@ -327,6 +327,15 @@ export function ChatPage() {
       clearInterval(fallback);
     };
   }, [activeDiscussion?.id, auth.user, conversationId, loadHistoryPage, mode, refreshConversation]);
+
+  // Sidebar amber dots track latestStatus (queued/running). SSE only runs for the open chat,
+  // so poll history while any sidebar row is still active to clear dots after background finishes.
+  const hasRunningHistory = history.items.some((item) => item.latestStatus === "queued" || item.latestStatus === "running");
+  useEffect(() => {
+    if (!auth.user || !hasRunningHistory) return undefined;
+    const timer = setInterval(() => loadHistoryPage(mode, { silent: true }), 4000);
+    return () => clearInterval(timer);
+  }, [auth.user, hasRunningHistory, loadHistoryPage, mode]);
 
   function startLogin(intent = null) {
     authLog("login:start", { intent: intent?.type ?? null });

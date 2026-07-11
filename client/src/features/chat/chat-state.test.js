@@ -152,6 +152,32 @@ describe("chat state", () => {
     expect(state.histories.regular.items[0].latestStatus).toBe("completed");
   });
 
+  it("clears sidebar running status when a completed snapshot is applied", () => {
+    let state = createChatState();
+    state = chatReducer(state, {
+      type: "workspace/patch",
+      mode: "regular",
+      patch: { conversationId: "conversation-1" },
+    });
+    state = chatReducer(state, {
+      type: "history/page",
+      mode: "regular",
+      page: { items: [{ id: "conversation-1", latestStatus: "running" }], nextCursor: null },
+      append: false,
+    });
+    state = chatReducer(state, {
+      type: "workspace/snapshot",
+      mode: "regular",
+      expectedId: "conversation-1",
+      snapshot: {
+        conversation: { id: "conversation-1", mode: "regular" },
+        exchanges: [{ discussion: { id: "discussion-1", status: "completed", rounds: 2, models: [] }, turns: [], brief: null }],
+      },
+    });
+
+    expect(state.histories.regular.items[0].latestStatus).toBe("completed");
+  });
+
   it("shows a new exchange optimistically before the API responds", () => {
     const workspace = {
       ...createChatState().workspaces.regular,
