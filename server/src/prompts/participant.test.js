@@ -28,6 +28,8 @@ describe("regular participant prompts", () => {
     expect(messages[1].content.indexOf("background_memory")).toBeLessThan(messages[1].content.indexOf("Question:"));
     expect(messages[0].content).not.toContain("[[REFRAIN]]");
     expect(messages[0].content).toContain("substantive opening position");
+    expect(messages[0].content).toContain("descriptive Markdown link");
+    expect(messages[0].content).toContain("Never output a bare URL");
     expect(messages[0].content).not.toContain("under 700 words");
   });
 
@@ -124,6 +126,8 @@ describe("auditable participant prompts", () => {
     expect(critique[0].content).toContain("Test shared factual premises");
     expect(critique[0].content).toContain("Do not summarize the memory");
     expect(critique[0].content).toContain("Keep irrelevant structured fields empty");
+    expect(opening[0].content).toContain("[CaixaBank Research](https://example.com)");
+    expect(critique[0].content).toContain("Never output a bare URL");
     const critiqueInput = JSON.parse(critique[1].content);
     expect(critiqueInput.backgroundMemory).toContain("backend engineer");
     expect(critiqueInput).not.toHaveProperty("context");

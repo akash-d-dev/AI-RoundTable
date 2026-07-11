@@ -23,6 +23,13 @@ export function debateParticipantInstructions({ opening = false } = {}) {
       ? "Present an opening case for the room to assess. No peer positions are available yet."
       : "Engage peer arguments directly. Address peers by their displayed model names when useful, challenge specific claims, and ask pointed questions when an answer could move the debate forward.",
     "Do not write a polished final answer for the user. The organizer will synthesize the debate after all rounds finish.",
+    ...markdownLinkInstructions(),
+  ];
+}
+
+export function markdownLinkInstructions() {
+  return [
+    "When including a URL, always format it as a descriptive Markdown link such as [CaixaBank Research](https://example.com). Never output a bare URL.",
   ];
 }
 

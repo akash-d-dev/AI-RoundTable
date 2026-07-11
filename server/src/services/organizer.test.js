@@ -24,6 +24,7 @@ describe("organizer prompts", () => {
     expect(regular[1].content).not.toContain("openai/gpt-4o-mini");
     expect(auditable[1].content).not.toContain("Atlas");
     expect(regular[0].content).toContain("AI Council recorder and synthesizer");
+    expect(regular[0].content).toContain("Never output a bare URL");
     expect(regular[0].content).toContain("transcript is the only source of truth");
     expect(regular[0].content).toContain("State the answer as the council's conclusion");
     expect(regular[0].content).toContain("**Council conclusion** and **Discussion summary**");
@@ -33,6 +34,7 @@ describe("organizer prompts", () => {
     expect(regular[1].content.indexOf("council_question")).toBeLessThan(regular[1].content.indexOf("debate_transcript"));
     expect(regular[1].content).toContain("Produce a faithful final council synthesis");
     expect(auditable[0].content).toContain("council turns are the only source of truth");
+    expect(auditable[0].content).toContain("descriptive Markdown link");
     const auditableInput = JSON.parse(auditable[1].content);
     expect(auditableInput).not.toHaveProperty("backgroundMemory");
     expect(auditableInput).not.toHaveProperty("context");

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ModelBubble, StageMarker, UserBubble } from "./MessageBubble.jsx";
 import { SummaryBlock } from "./SummaryBlock.jsx";
 import { shortModelName } from "./model-labels.js";
@@ -89,30 +89,30 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
     <div className="space-y-3">
       <UserBubble text={discussion.question} />
 
-      {/* Column-per-model transcript. Each model is a column; rounds run
-          top-to-bottom, aligned across models by the round dividers. The grid
-          scrolls horizontally when there are more models than fit. */}
+      {/* Round labels sit outside the h-scroll so they stay viewport-centered.
+          Model columns scroll horizontally per round when they overflow. */}
       {columns.length ? (
-        <div className="thread-hscroll mx-[5%] overflow-x-auto pb-1">
-          <div
-            className="grid items-start gap-y-2"
-            style={{
-              gridTemplateColumns: `repeat(${columns.length}, minmax(360px, 1fr))`,
-              columnGap: "clamp(1.1rem, 1.4vw, 1.75rem)",
-            }}
-          >
-            {rounds.map((round) => {
-              const roundKey = `${discussion.id}:${round.number}`;
-              const collapsed = Boolean(collapsedRounds[roundKey]);
-              const turnByModel = new Map(round.turns.map((turn) => [modelKey(turn.model), turn]));
+        <div className="space-y-2">
+          {rounds.map((round) => {
+            const roundKey = `${discussion.id}:${round.number}`;
+            const collapsed = Boolean(collapsedRounds[roundKey]);
+            const turnByModel = new Map(round.turns.map((turn) => [modelKey(turn.model), turn]));
 
-              return (
-                <Fragment key={roundKey}>
-                  <div className="col-span-full">
-                    <StageMarker label={round.label} collapsed={collapsed} onToggle={() => onToggleRound(roundKey)} />
-                  </div>
-                  {!collapsed
-                    ? columns.map(({ key }) => {
+            return (
+              <div key={roundKey} className="space-y-2">
+                <div className="mx-[5%]">
+                  <StageMarker label={round.label} collapsed={collapsed} onToggle={() => onToggleRound(roundKey)} />
+                </div>
+                {!collapsed ? (
+                  <div className="thread-hscroll mx-[5%] overflow-x-auto pb-1">
+                    <div
+                      className="grid items-start"
+                      style={{
+                        gridTemplateColumns: `repeat(${columns.length}, minmax(360px, 1fr))`,
+                        columnGap: "clamp(1.1rem, 1.4vw, 1.75rem)",
+                      }}
+                    >
+                      {columns.map(({ key }) => {
                         const turn = turnByModel.get(key);
                         return turn ? (
                           <ModelBubble key={`${roundKey}-${key}`} turn={turn} mode={mode} />
@@ -124,12 +124,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
                             No response this round
                           </div>
                         );
-                      })
-                    : null}
-                </Fragment>
-              );
-            })}
-          </div>
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
 

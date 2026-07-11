@@ -3,8 +3,7 @@ import { MarkdownContent } from "./MarkdownContent.jsx";
 
 export function UserBubble({ text }) {
   return (
-    <article className="mx-[5%] rounded-2xl bg-muted px-5 py-3 text-[15.5px] leading-7 text-primary shadow-surface">
-      <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-tertiary">You</p>
+    <article className="mx-[5%] w-fit max-w-[90%] rounded-2xl bg-muted px-5 py-3 text-[15.5px] leading-7 text-primary shadow-surface">
       <p className="whitespace-pre-wrap">{text}</p>
     </article>
   );

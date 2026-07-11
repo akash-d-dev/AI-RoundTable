@@ -231,7 +231,7 @@ export function ConversationSidebar({
 
   return (
     <>
-      <aside className="conversation-sidebar hidden h-full w-[262px] shrink-0 flex-col border-r border-line bg-subtle lg:flex">
+      <aside className="conversation-sidebar hidden h-full w-[262px] shrink-0 flex-col border-r border-line bg-canvas lg:flex">
         {content}
       </aside>
 
@@ -251,7 +251,7 @@ export function ConversationSidebar({
             role="dialog"
             aria-modal="true"
             aria-label="Chat history"
-            className="conversation-sidebar relative flex h-full w-[min(320px,85vw)] flex-col border-r border-line bg-subtle shadow-menu"
+            className="conversation-sidebar relative flex h-full w-[min(320px,85vw)] flex-col border-r border-line bg-canvas shadow-menu"
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <p className="font-bold text-primary">Chat history</p>
@@ -420,7 +420,7 @@ function SidebarContent({ activeConversationId, actionTarget, history, mode, onA
             return (
               <div
                 key={item.id}
-                className={`group flex items-start rounded-xl transition ${isActive ? "bg-indigo-50 dark:bg-indigo-950/50" : "hover:bg-subtle"}`}
+                className={`group flex items-start rounded-xl transition ${isActive ? "bg-muted" : "hover:bg-subtle"}`}
               >
                 <button
                   type="button"
@@ -428,7 +428,7 @@ function SidebarContent({ activeConversationId, actionTarget, history, mode, onA
                   onClick={() => onSelect(item.id)}
                   className="focus-ring min-w-0 flex-1 rounded-xl px-3 py-2.5 text-left"
                 >
-                  <span className={`block truncate text-sm font-semibold ${isActive ? "text-mesh dark:text-indigo-300" : "text-secondary"}`}>
+                  <span className={`block truncate text-sm font-semibold ${isActive ? "text-primary" : "text-secondary"}`}>
                     {item.title}
                   </span>
                   <span className="mt-1 flex items-center gap-1.5 text-[11px] text-quaternary">

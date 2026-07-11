@@ -4,13 +4,13 @@
 
 :root {
   color-scheme: light;
-  --color-canvas: 247 246 242;
-  --color-surface: 252 251 248;
+  --color-canvas: 249 249 249;
+  --color-surface: 255 255 255;
   --color-elevated: 255 255 255;
-  --color-subtle: 241 239 234;
-  --color-muted: 234 231 224;
-  --color-border: 225 222 214;
-  --color-border-strong: 199 195 185;
+  --color-subtle: 243 243 243;
+  --color-muted: 232 232 232;
+  --color-border: 228 228 228;
+  --color-border-strong: 200 200 200;
   --color-text-primary: 31 30 28;
   --color-text-secondary: 71 69 64;
   --color-text-muted: 113 109 101;

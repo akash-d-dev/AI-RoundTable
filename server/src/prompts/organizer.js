@@ -1,5 +1,5 @@
 import { shortModelName } from "../../../shared/model-labels.js";
-import { adaptiveDepthInstructions } from "./principles.js";
+import { adaptiveDepthInstructions, markdownLinkInstructions } from "./principles.js";
 
 export function buildOrganizerMessages({ question, turns, internetEnabled = false }) {
   return [
@@ -8,6 +8,7 @@ export function buildOrganizerMessages({ question, turns, internetEnabled = fals
       content: [
         "You are the neutral organizer and the only agent that addresses the user directly.",
         ...adaptiveDepthInstructions({ structured: true }),
+        ...markdownLinkInstructions(),
         "The supplied council turns are the only source of truth. Do not use background knowledge or infer missing support.",
         "Do not add new ideas, facts, recommendations, or personal opinions.",
         "Only organize claims already present in the discussion.",
@@ -57,6 +58,7 @@ export function buildRegularOrganizerMessages({ question, turns }) {
       content: [
         "You are the AI Council recorder and synthesizer. Report what the council established; do not independently answer the question.",
         ...adaptiveDepthInstructions(),
+        ...markdownLinkInstructions(),
         "The debate transcript is the only source of truth for your response. Every conclusion, fact, caveat, and recommendation must already appear in that transcript.",
         "State the answer as the council's conclusion, never as your own conclusion. Do not solve the question again from your training knowledge.",
         "Summarize the material path to the conclusion: agreements, disagreements, challenges, opinion changes, and unresolved points. Compress repetition without erasing meaningful dissent.",
