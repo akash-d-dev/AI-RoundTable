@@ -35,8 +35,8 @@ describe("model roster", () => {
     expect(CURATED_MODELS.map((model) => model.id)).not.toContain("google/gemini-3.1-flash-lite-preview");
     expect(CURATED_MODELS.map((model) => model.id)).not.toContain("xai/grok-4.1-fast-non-reasoning");
     expect(DEFAULT_MODELS).toEqual([
-      "openai/gpt-5",
-      "anthropic/claude-sonnet-5",
+      "openai/gpt-4.1",
+      "anthropic/claude-haiku-4.5",
     ]);
     expect(SUMMARIZER_MODEL).toMatchObject({ id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5" });
   });

@@ -17,16 +17,16 @@ describe("chat state", () => {
     expect(normalizeParticipantSelection([
       "openai/gpt-4o-mini",
       "google/gemini-2.5-flash",
-      "openai/gpt-5",
-      "anthropic/claude-sonnet-5",
+      "openai/gpt-4.1",
+      "anthropic/claude-haiku-4.5",
     ])).toEqual([
-      "openai/gpt-5",
-      "anthropic/claude-sonnet-5",
+      "openai/gpt-4.1",
+      "anthropic/claude-haiku-4.5",
     ]);
 
-    expect(normalizeParticipantSelection(["openai/gpt-5"])).toEqual([
-      "openai/gpt-5",
-      "anthropic/claude-sonnet-5",
+    expect(normalizeParticipantSelection(["openai/gpt-4.1"])).toEqual([
+      "openai/gpt-4.1",
+      "anthropic/claude-haiku-4.5",
     ]);
   });
 

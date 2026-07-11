@@ -13,8 +13,8 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
 
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
   await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
-  await expect(page.getByRole("button", { name: "Remove GPT 5" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove Claude Sonnet 5" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove GPT 4.1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Claude Haiku 4.5" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove Claude 3 Haiku" })).toHaveCount(0);
   await expect(page.getByText("Summarizer", { exact: true })).toBeVisible();
   await expect(page.getByText("Claude Haiku 4.5", { exact: true })).toBeVisible();

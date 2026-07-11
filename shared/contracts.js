@@ -38,8 +38,8 @@ export const toolAccessSchema = z
   .default({ internet: false });
 
 export const DEFAULT_MODELS = [
-  "openai/gpt-5",
-  "anthropic/claude-sonnet-5",
+  "openai/gpt-4.1",
+  "anthropic/claude-haiku-4.5",
 ];
 
 export const CURATED_MODELS = [
