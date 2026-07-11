@@ -87,11 +87,21 @@ export function normalizeClientIp(value) {
   return `${groups.slice(0, 4).map((group) => group.toString(16)).join(":")}::/64`;
 }
 
+function firstForwardedIp(value) {
+  if (typeof value !== "string") return null;
+  const first = value.split(",")[0]?.trim();
+  return first || null;
+}
+
 export function resolveClientIp(request, source = "socket") {
   let candidate;
   if (source === "railway") {
     candidate = request?.headers?.["x-real-ip"];
     if (Array.isArray(candidate)) candidate = null;
+    // Render and some proxies omit X-Real-IP; fall back to platform X-Forwarded-For.
+    if (!candidate) candidate = firstForwardedIp(request?.headers?.["x-forwarded-for"]);
+  } else if (source === "render") {
+    candidate = firstForwardedIp(request?.headers?.["x-forwarded-for"]);
   } else if (source === "socket") {
     candidate = request?.raw?.socket?.remoteAddress ?? request?.socket?.remoteAddress;
   } else {

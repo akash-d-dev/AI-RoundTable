@@ -72,13 +72,21 @@ describe("guest client identity", () => {
     expect(normalizeClientIp("fe80::1%lo0")).toBeNull();
   });
 
-  it("uses Railway X-Real-IP and ignores spoofable forwarded metadata", () => {
+  it("uses Railway X-Real-IP and ignores spoofable forwarded metadata when Real-IP is present", () => {
     const request = socketRequest("10.0.0.2", {
       "x-real-ip": "198.51.100.7",
       "x-forwarded-for": "203.0.113.200",
     });
     expect(resolveClientIp(request, "railway")).toBe("198.51.100.7");
     expect(resolveClientIp(request, "socket")).toBe("10.0.0.2");
+  });
+
+  it("falls back to X-Forwarded-For for Render-style proxies without X-Real-IP", () => {
+    const request = socketRequest("10.0.0.2", {
+      "x-forwarded-for": "203.0.113.55, 10.0.0.1",
+    });
+    expect(resolveClientIp(request, "railway")).toBe("203.0.113.55");
+    expect(resolveClientIp(request, "render")).toBe("203.0.113.55");
   });
 
   it("produces stable, secret-scoped hashes", () => {
