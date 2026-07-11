@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const RUN_OCTET = Math.floor(Date.now() / 1000) % 200 + 20;
+const RUN_OCTET = process.pid % 200 + 20;
 
 test.beforeEach(async ({ page }, testInfo) => {
   const hash = [...testInfo.title].reduce((value, character) => (value * 31 + character.charCodeAt(0)) % 200, 0);
@@ -564,6 +564,54 @@ test("a failed model response can be retried and replaced in place", async ({ pa
   await expect(page.getByText("Recovered model response.")).toBeVisible();
   await expect(page.getByText("Updated summary with recovered response.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry response" })).toHaveCount(0);
+});
+
+test("the active chat clears its running dot when completion arrives despite stale history", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const conversation = {
+    conversation: { id: "live-status-conversation", mode: "regular", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "live-status-discussion",
+        question: "Finish and clear the dot",
+        status: "running",
+        rounds: 1,
+        models: ["openai/gpt-5", "anthropic/claude-sonnet-5"],
+        tools: { internet: false },
+      },
+      turns: [],
+      brief: null,
+    }],
+  };
+  await page.route(/\/api\/conversations\?.*/, (route) => route.fulfill({
+    json: {
+      items: [{
+        id: "live-status-conversation",
+        mode: "regular",
+        title: "Live status chat",
+        updatedAt: "2026-07-11T10:00:00.000Z",
+        exchangeCount: 1,
+        latestStatus: "running",
+      }],
+      nextCursor: null,
+    },
+  }));
+  await page.route("**/api/conversations/live-status-conversation", (route) => route.fulfill({ json: conversation }));
+  let releaseCompletion;
+  const completionGate = new Promise((resolve) => { releaseCompletion = resolve; });
+  await page.route("**/api/discussions/live-status-discussion/events", async (route) => {
+    await completionGate;
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: discussion_completed\ndata: ${JSON.stringify({ completionReason: "round_limit_reached", endedAtRound: 1 })}\n\n`,
+    });
+  });
+  await page.goto("/regular/live-status-conversation");
+
+  await expect(page.getByLabel("Chat running")).toBeVisible();
+  releaseCompletion();
+  await expect(page.getByLabel("Chat running")).toHaveCount(0);
+  await expect(page.locator('button[aria-current="page"]')).toContainText("Live status chat");
 });
 
 test("Auditable chat hides provider and organizer diagnostics behind safe errors", async ({ page }) => {

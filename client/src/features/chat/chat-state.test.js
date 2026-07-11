@@ -115,6 +115,43 @@ describe("chat state", () => {
     expect(state.workspaces.auditable.input).toBe("");
   });
 
+  it("clears a stale running history status when the open discussion completes", () => {
+    let state = createChatState();
+    state = chatReducer(state, {
+      type: "workspace/patch",
+      mode: "regular",
+      patch: {
+        conversationId: "conversation-1",
+        conversation: {
+          conversation: { id: "conversation-1", mode: "regular" },
+          exchanges: [{ discussion: { id: "discussion-1", status: "running" }, turns: [], brief: null }],
+        },
+      },
+    });
+    state = chatReducer(state, {
+      type: "history/page",
+      mode: "regular",
+      page: { items: [{ id: "conversation-1", latestStatus: "running" }], nextCursor: null },
+      append: false,
+    });
+    state = chatReducer(state, {
+      type: "workspace/event",
+      mode: "regular",
+      discussionId: "discussion-1",
+      event: { type: "discussion_completed", data: { completionReason: "round_limit_reached", endedAtRound: 1 } },
+    });
+
+    expect(state.histories.regular.items[0].latestStatus).toBe("completed");
+
+    state = chatReducer(state, {
+      type: "history/page",
+      mode: "regular",
+      page: { items: [{ id: "conversation-1", latestStatus: "running" }], nextCursor: null },
+      append: false,
+    });
+    expect(state.histories.regular.items[0].latestStatus).toBe("completed");
+  });
+
   it("shows a new exchange optimistically before the API responds", () => {
     const workspace = {
       ...createChatState().workspaces.regular,

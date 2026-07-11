@@ -404,14 +404,20 @@ export function chatReducer(state, action) {
         },
       };
     }
-    case "workspace/event":
+    case "workspace/event": {
+      const workspace = applyStreamEvent(state.workspaces[action.mode], action.discussionId, action.event);
       return {
         ...state,
         workspaces: {
           ...state.workspaces,
-          [action.mode]: applyStreamEvent(state.workspaces[action.mode], action.discussionId, action.event),
+          [action.mode]: workspace,
+        },
+        histories: {
+          ...state.histories,
+          [action.mode]: reconcileHistoryWithWorkspace(state.histories[action.mode], workspace),
         },
       };
+    }
     case "workspace/reset":
       if (action.expectedId && state.workspaces[action.mode].conversationId !== action.expectedId) {
         return state;
@@ -436,7 +442,10 @@ export function chatReducer(state, action) {
         ...state,
         histories: {
           ...state.histories,
-          [action.mode]: mergeHistoryPage(state.histories[action.mode], action.page, action.append),
+          [action.mode]: reconcileHistoryWithWorkspace(
+            mergeHistoryPage(state.histories[action.mode], action.page, action.append),
+            state.workspaces[action.mode],
+          ),
         },
       };
     case "history/error":
@@ -474,6 +483,16 @@ function updateExchange(workspace, discussionId, updater) {
       exchanges: workspace.conversation.exchanges.map((exchange) =>
         exchange.discussion.id === discussionId ? updater(exchange) : exchange),
     },
+  };
+}
+
+function reconcileHistoryWithWorkspace(history, workspace) {
+  const conversationId = workspace.conversation?.conversation?.id ?? workspace.conversationId;
+  const latestStatus = workspace.conversation?.exchanges?.at(-1)?.discussion?.status;
+  if (!conversationId || !latestStatus) return history;
+  return {
+    ...history,
+    items: history.items.map((item) => item.id === conversationId ? { ...item, latestStatus } : item),
   };
 }
 
