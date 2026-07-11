@@ -1,11 +1,17 @@
-# AI RoundTable
-
 Ask one important question.
 Several frontier models deliberate.
 You get either a free-form council debate or an auditable, citation-backed brief.
 
 Built for [Mesh Hack 2026](https://hack.meshapi.ai/).
 All inference routes through [Mesh API](https://meshapi.ai/).
+
+Sample chats: 
+- [Auditable](https://ai-roundtable-client.onrender.com/share/G01m9Z4wFKN2JEVCBcGKD29qWT0zVeEXOaPndi5ETbM)
+<img width="2536" height="1349" alt="image" src="https://github.com/user-attachments/assets/c5fdd4fd-7211-48b1-8ff6-cf79c2221734" />
+
+- [Regular](https://ai-roundtable-client.onrender.com/share/FJGE2PdlonqVTO2H-NhCN1t72q-l_fyq2IlnUpOb0JM)
+<img width="2532" height="1351" alt="image" src="https://github.com/user-attachments/assets/1b2a6310-10aa-4f3d-aa4e-8faa55e8931d" />
+
 
 Setup, env vars, deploy, and tests live in [`setup.md`](setup.md).
 Agents should start with [`AGENT.README.md`](AGENT.README.md).
