@@ -469,18 +469,23 @@ export class PrismaStore {
   }
 
   async reserveGuestMeshHits(ipHash, cost, limit) {
+    if (!Number.isInteger(cost) || cost < 1 || !Number.isInteger(limit) || cost > limit) {
+      return null;
+    }
+
+    // Use VALUES + ON CONFLICT. Prisma $queryRaw breaks INSERT...SELECT WHERE and returns no rows.
     const rows = await this.prisma.$queryRaw`
       INSERT INTO "guest_mesh_usage" ("ip_hash", "mesh_hits_used", "created_at", "updated_at")
-      SELECT ${ipHash}, ${cost}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-      WHERE ${cost} > 0 AND ${cost} <= ${limit}
+      VALUES (${ipHash}, ${cost}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       ON CONFLICT ("ip_hash") DO UPDATE
       SET
-        "mesh_hits_used" = "guest_mesh_usage"."mesh_hits_used" + EXCLUDED."mesh_hits_used",
+        "mesh_hits_used" = "guest_mesh_usage"."mesh_hits_used" + ${cost},
         "updated_at" = CURRENT_TIMESTAMP
-      WHERE "guest_mesh_usage"."mesh_hits_used" + EXCLUDED."mesh_hits_used" <= ${limit}
+      WHERE "guest_mesh_usage"."mesh_hits_used" + ${cost} <= ${limit}
       RETURNING "mesh_hits_used"
     `;
-    return rows[0]?.mesh_hits_used ?? null;
+    const used = rows[0]?.mesh_hits_used;
+    return used == null ? null : Number(used);
   }
 
   async releaseGuestMeshHits(ipHash, cost) {
