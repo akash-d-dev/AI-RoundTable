@@ -100,8 +100,8 @@ function sharedSnapshot() {
       },
       turns: [{
         id: "turn-1",
-        model: "openai/gpt-4.1-mini",
-        alias: "GPT 4.1 Mini",
+        model: "openai/gpt-5",
+        alias: "GPT 5",
         round: 0,
         phase: "independent",
         status: "completed",
@@ -126,8 +126,8 @@ async function mockOwnerPage(page) {
   await page.route("**/api/models", (route) => route.fulfill({
     json: {
       models: [
-        { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini", provider: "OpenAI" },
-        { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning", provider: "xAI" },
+        { id: "openai/gpt-5", label: "GPT 5", provider: "OpenAI" },
+        { id: "x-ai/grok-4.3", label: "Grok 4.3", provider: "xAI" },
       ],
       summarizer: { id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5", provider: "Anthropic" },
     },

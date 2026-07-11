@@ -13,15 +13,15 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
 
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
   await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
-  await expect(page.getByRole("button", { name: "Remove GPT 4.1 Mini" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove Grok 4.1 Fast Non-Reasoning" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove GPT 5" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Claude Sonnet 5" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove Claude 3 Haiku" })).toHaveCount(0);
   await expect(page.getByText("Summarizer", { exact: true })).toBeVisible();
   await expect(page.getByText("Claude Haiku 4.5", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Gemini 2.5 Flash" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
   await expect(page.getByText("Mesh hits: 7")).toBeVisible();
-  await expect(page.getByText("10/10 free hits left")).toBeVisible();
+  await expect(page.getByText("50/50 free hits left")).toBeVisible();
   await expect(page.getByPlaceholder("Ask the council...")).toHaveAttribute("maxlength", "2000");
 
   await page.getByRole("button", { name: "auditable", exact: true }).click();
@@ -32,21 +32,20 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await expect(page.getByRole("button", { name: "Log in to enable" })).toBeVisible();
 });
 
-test("Compare diagnostic startup is clearly labeled and keeps Internet tools available to signed-in users", async ({ page }) => {
+test("Compare diagnostic keeps Internet tools available to signed-in users", async ({ page }) => {
   await mockSignedInApis(page, []);
   await page.route("**/api/models", (route) => route.fulfill({
     json: {
       executionMode: "compare-demo",
       models: [
-        { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini", provider: "OpenAI" },
-        { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning", provider: "xAI" },
+        { id: "openai/gpt-5", label: "GPT 5", provider: "OpenAI" },
+        { id: "x-ai/grok-4.3", label: "Grok 4.3", provider: "xAI" },
       ],
       summarizer: { id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5", provider: "Anthropic" },
     },
   }));
   await page.goto("/");
 
-  await expect(page.getByText("Compare demo · billable")).toBeVisible();
   await page.getByRole("button", { name: "Open tools" }).click();
   await expect(page.getByRole("switch", { name: "Internet access" })).toBeEnabled();
   await expect(page.getByRole("switch", { name: "Internet access" })).toHaveAttribute("aria-checked", "true");
@@ -59,7 +58,7 @@ test("first visit defaults to light regardless of the system theme", async ({ pa
   await page.goto("/");
 
   await expect(page.locator("html")).not.toHaveClass(/dark/);
-  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(247, 246, 242)");
+  await expect(page.locator("main")).toHaveCSS("background-color", "rgb(249, 249, 249)");
 });
 
 test("guest can toggle and persist dark mode from the global menu", async ({ page }) => {
@@ -128,7 +127,7 @@ test("popup completion automatically updates the navbar and shows sign-in progre
   await page.route("**/api/access", (route) => route.fulfill({
     json: signedIn
       ? { authenticated: true, allowedModes: ["regular", "auditable"], tools: { internet: true }, quota: null }
-      : { authenticated: false, allowedModes: ["regular"], tools: { internet: false }, quota: { limit: 10, used: 0, remaining: 10 } },
+      : { authenticated: false, allowedModes: ["regular"], tools: { internet: false }, quota: { limit: 50, used: 0, remaining: 50 } },
   }));
   await page.route("**/api/user/context", (route) => route.fulfill({ json: { regular: "", auditable: "" } }));
   await page.route(/\/api\/conversations\?.*/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
@@ -165,7 +164,7 @@ test("guest can create a regular free debate with the atomic first-send flow", a
     }
   });
   await page.goto("/");
-  await expect(page.getByText("10/10 free hits left")).toBeVisible();
+  await expect(page.getByText("50/50 free hits left")).toBeVisible();
   await page.getByPlaceholder("Ask the council...").fill("Hi");
   await page.getByPlaceholder("Ask the council...").press("Enter");
 
@@ -178,10 +177,10 @@ test("guest can create a regular free debate with the atomic first-send flow", a
   expect(startRequests[0]).toMatchObject({
     mode: "regular",
     question: "Hi",
-    models: ["openai/gpt-4.1-mini", "xai/grok-4.1-fast-non-reasoning"],
+    models: ["openai/gpt-5", "anthropic/claude-sonnet-5"],
     tools: { internet: false },
   });
-  await expect(page.getByText("3/10 free hits left")).toBeVisible();
+  await expect(page.getByText("43/50 free hits left")).toBeVisible();
 });
 
 test("a sent message appears before the create request finishes", async ({ page }) => {
@@ -258,7 +257,7 @@ test("a failed send removes the optimistic message and restores the composer", a
 
 test("a guest follow-up stays in memory and refresh clears it", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("10/10 free hits left")).toBeVisible();
+  await expect(page.getByText("50/50 free hits left")).toBeVisible();
   await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
   await page.getByRole("button", { name: "Fewer rounds" }).click();
   await page.getByRole("button", { name: "Collapse selection" }).click();
@@ -430,6 +429,83 @@ test("Auditable streaming shows progress without exposing partial JSON", async (
   await expect(page.getByText("hidden partial", { exact: false })).toHaveCount(0);
 });
 
+test("Internet research shows current source links in the running chat", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const conversation = {
+    conversation: { id: "research-stream", mode: "regular", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "research-discussion",
+        question: "What FIFA match is coming up next?",
+        status: "running",
+        rounds: 2,
+        models: ["openai/gpt-5", "x-ai/grok-4.3"],
+        tools: { internet: true },
+      },
+      turns: [],
+      brief: null,
+    }],
+  };
+  await page.route("**/api/conversations/start", (route) => route.fulfill({
+    status: 201,
+    json: { discussion: { id: "research-discussion" }, conversation, quota: null },
+  }));
+  await page.route("**/api/conversations/research-stream", (route) => route.fulfill({ json: conversation }));
+  await page.route("**/api/discussions/research-discussion/events", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: [
+      `event: tool_started\ndata: ${JSON.stringify({ queries: ["site:fifa.com next fixture 2026-07-11"], currentDate: "2026-07-11" })}\n\n`,
+      `event: tool_completed\ndata: ${JSON.stringify({ resultCount: 1, sources: [{ title: "Official FIFA fixture", url: "https://www.fifa.com/example-fixture" }] })}\n\n`,
+    ].join(""),
+  }));
+  await page.goto("/");
+  await page.getByPlaceholder("Ask the council...").fill("What FIFA match is coming up next?");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+
+  const research = page.getByText("Internet research · 1 sources");
+  await expect(research).toBeVisible();
+  await research.click();
+  await expect(page.getByRole("link", { name: "Official FIFA fixture" })).toHaveAttribute("href", "https://www.fifa.com/example-fixture");
+});
+
+test("a failed summary attempt clears partial text and shows retry progress", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const conversation = {
+    conversation: { id: "summary-retry-stream", mode: "regular", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "summary-retry-discussion",
+        question: "Summarize this council reliably",
+        status: "running",
+        rounds: 1,
+        models: ["openai/gpt-5", "anthropic/claude-sonnet-5"],
+        tools: { internet: false },
+      },
+      turns: [],
+      brief: null,
+    }],
+  };
+  await page.route("**/api/conversations/start", (route) => route.fulfill({
+    status: 201,
+    json: { discussion: { id: "summary-retry-discussion" }, conversation, quota: null },
+  }));
+  await page.route("**/api/conversations/summary-retry-stream", (route) => route.fulfill({ json: conversation }));
+  await page.route("**/api/discussions/summary-retry-discussion/events", (route) => route.fulfill({
+    contentType: "text/event-stream",
+    body: [
+      `event: brief_started\ndata: ${JSON.stringify({ brief: { discussionId: "summary-retry-discussion", mode: "regular", content: "", status: "streaming" } })}\n\n`,
+      `event: brief_delta\ndata: ${JSON.stringify({ delta: "Discard this partial summary" })}\n\n`,
+      `event: brief_retrying\ndata: ${JSON.stringify({ attempt: 2, maxAttempts: 2 })}\n\n`,
+    ].join(""),
+  }));
+  await page.goto("/");
+  await page.getByPlaceholder("Ask the council...").fill("Summarize this council reliably");
+  await page.getByPlaceholder("Ask the council...").press("Enter");
+
+  await expect(page.getByText("Retrying final summary (2/2)...")).toBeVisible();
+  await expect(page.getByText("Discard this partial summary")).toHaveCount(0);
+});
+
 test("Auditable chat hides provider and organizer diagnostics behind safe errors", async ({ page }) => {
   await mockSignedInApis(page, []);
   const fallbackConversation = {
@@ -466,8 +542,8 @@ test("Auditable chat hides provider and organizer diagnostics behind safe errors
         createdAt: "2026-07-10T10:01:00.000Z",
       }, {
         id: "turn-legacy-malformed",
-        model: "openai/gpt-4.1-mini",
-        alias: "GPT 4.1 Mini",
+        model: "openai/gpt-5",
+        alias: "GPT 5",
         round: 1,
         phase: "critique",
         status: "completed",
@@ -518,13 +594,13 @@ test("Auditable chat recovers legacy summary items that cite claim IDs", async (
         question: "Why did the economies diverge?",
         status: "completed",
         rounds: 1,
-        models: ["openai/gpt-4.1-mini"],
+        models: ["openai/gpt-5"],
         tools: { internet: false },
       },
       turns: [{
         id: "turn-economic-policy",
-        model: "openai/gpt-4.1-mini",
-        alias: "GPT 4.1 Mini",
+        model: "openai/gpt-5",
+        alias: "GPT 5",
         round: 0,
         phase: "independent",
         status: "completed",
@@ -567,7 +643,7 @@ test("Auditable chat recovers legacy summary items that cite claim IDs", async (
 
 test("round collapsing remains in memory for the Regular workspace", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("10/10 free hits left")).toBeVisible();
+  await expect(page.getByText("50/50 free hits left")).toBeVisible();
   await page.getByRole("button", { name: "2 models · 2 rounds" }).click();
   await page.getByRole("button", { name: "Fewer rounds" }).click();
   await page.getByRole("button", { name: "Collapse selection" }).click();

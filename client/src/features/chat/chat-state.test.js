@@ -17,16 +17,16 @@ describe("chat state", () => {
     expect(normalizeParticipantSelection([
       "openai/gpt-4o-mini",
       "google/gemini-2.5-flash",
-      "openai/gpt-4.1-mini",
-      "xai/grok-4.1-fast-non-reasoning",
+      "openai/gpt-5",
+      "anthropic/claude-sonnet-5",
     ])).toEqual([
-      "openai/gpt-4.1-mini",
-      "xai/grok-4.1-fast-non-reasoning",
+      "openai/gpt-5",
+      "anthropic/claude-sonnet-5",
     ]);
 
-    expect(normalizeParticipantSelection(["openai/gpt-4.1-mini"])).toEqual([
-      "openai/gpt-4.1-mini",
-      "xai/grok-4.1-fast-non-reasoning",
+    expect(normalizeParticipantSelection(["openai/gpt-5"])).toEqual([
+      "openai/gpt-5",
+      "anthropic/claude-sonnet-5",
     ]);
   });
 
@@ -240,6 +240,57 @@ describe("chat state", () => {
     expect(streamed.liveTurns["discussion-1"]["turn-1"].content).toBe("Hello");
     expect(completed.liveTurns["discussion-1"]["turn-1"]).toBeUndefined();
     expect(completed.conversation.exchanges[0].turns[0].content).toBe("Hello world");
+  });
+
+  it("tracks Internet research status and deduplicates visible sources", () => {
+    const workspace = {
+      ...createChatState().workspaces.regular,
+      conversation: {
+        conversation: { id: "conversation-1", mode: "regular" },
+        exchanges: [{ discussion: { id: "discussion-1", status: "running", tools: { internet: true } }, turns: [], brief: null }],
+      },
+    };
+    const started = applyStreamEvent(workspace, "discussion-1", {
+      type: "tool_started",
+      data: { queries: ["current fixture"], currentDate: "2026-07-11" },
+    });
+    const first = applyStreamEvent(started, "discussion-1", {
+      type: "tool_completed",
+      data: { resultCount: 1, sources: [{ title: "FIFA fixture", url: "https://fifa.com/fixture" }] },
+    });
+    const repeated = applyStreamEvent(first, "discussion-1", {
+      type: "tool_completed",
+      data: { resultCount: 1, cached: true, sources: [{ title: "FIFA fixture", url: "https://fifa.com/fixture" }] },
+    });
+
+    expect(started.researchActivity["discussion-1"]).toMatchObject({ status: "searching", currentDate: "2026-07-11" });
+    expect(repeated.researchActivity["discussion-1"]).toMatchObject({ status: "completed", cached: true, resultCount: 1 });
+    expect(repeated.researchActivity["discussion-1"].sources).toEqual([{ title: "FIFA fixture", url: "https://fifa.com/fixture" }]);
+  });
+
+  it("clears a partial summary and exposes the retry attempt", () => {
+    const workspace = {
+      ...createChatState().workspaces.regular,
+      conversation: {
+        conversation: { id: "conversation-1", mode: "regular" },
+        exchanges: [{ discussion: { id: "discussion-1", mode: "regular", status: "running" }, turns: [], brief: null }],
+      },
+      liveBriefs: {
+        "discussion-1": { discussionId: "discussion-1", mode: "regular", content: "Partial summary", status: "streaming" },
+      },
+    };
+
+    const retried = applyStreamEvent(workspace, "discussion-1", {
+      type: "brief_retrying",
+      data: { attempt: 2, maxAttempts: 2 },
+    });
+
+    expect(retried.liveBriefs["discussion-1"]).toMatchObject({
+      content: "",
+      status: "retrying",
+      attempt: 2,
+      maxAttempts: 2,
+    });
   });
 
   it("applies context usage and compaction lifecycle events", () => {

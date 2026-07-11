@@ -34,7 +34,8 @@ export class OrganizerService {
         signal,
         onDelta,
       });
-      return emptyBrief(outcome || "The organizer could not produce a debate summary.");
+      if (!outcome?.trim()) throw new Error("Organizer returned an empty summary.");
+      return emptyBrief(outcome.trim());
     }
 
     const messages = buildOrganizerMessages({
@@ -95,6 +96,14 @@ export function fallbackBriefFromTurns({ turns }) {
     unresolvedQuestions: sourceItems(turns, "openQuestions", "Open question"),
     opinionChanges: sourceItems(turns, "newInsight", "Model insight"),
     invalidItems: [],
+  };
+}
+
+export function fallbackRegularBrief(attempts) {
+  const attemptLabel = attempts === 2 ? "two attempts" : `${attempts} attempts`;
+  return {
+    ...emptyBrief(`The final summary could not be generated after ${attemptLabel}. Completed council responses remain available above.`),
+    generationStatus: "fallback",
   };
 }
 

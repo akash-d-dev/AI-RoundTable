@@ -12,7 +12,7 @@ import {
 } from "../prompts/participant.js";
 import { shortModelName } from "../../../shared/model-labels.js";
 import { compactError, parseJsonResult } from "./json.js";
-import { fallbackBriefFromTurns, OrganizerService } from "./organizer.js";
+import { fallbackBriefFromTurns, fallbackRegularBrief, OrganizerService } from "./organizer.js";
 import { buildExchangeContext } from "./conversation-history.js";
 import {
   assertPromptFits,
@@ -28,7 +28,15 @@ const PUBLIC_TURN_ERROR = "An error occurred while generating this model respons
 const PUBLIC_DISCUSSION_ERROR = "An error occurred while running the council.";
 
 export class DiscussionOrchestrator {
-  constructor({ store, meshGateway, retentionHours, internetSearch }) {
+  constructor({
+    store,
+    meshGateway,
+    retentionHours,
+    internetSearch,
+    participantTimeoutMs = config.participantResponseTimeoutMs,
+    summaryTimeoutMs = config.summaryResponseTimeoutMs,
+    summaryMaxAttempts = config.summaryMaxAttempts,
+  }) {
     this.store = store;
     this.meshGateway = meshGateway;
     this.toolCallingService = new ToolCallingService({
@@ -48,6 +56,9 @@ export class DiscussionOrchestrator {
       organizerModel: config.organizerModel,
     });
     this.retentionHours = retentionHours;
+    this.participantTimeoutMs = participantTimeoutMs;
+    this.summaryTimeoutMs = summaryTimeoutMs;
+    this.summaryMaxAttempts = Math.max(1, summaryMaxAttempts);
     this.abortControllers = new Map();
     this.stoppedDiscussionIds = new Set();
     this.settledStoppedRuns = new Set();
@@ -286,27 +297,7 @@ export class DiscussionOrchestrator {
     await this.store.addEvent(discussionId, "stage_started", { stage: "organizer" });
     const successfulTurns = (await this.store.listTurns(discussionId)).filter(isSpokenTurn);
     const briefStream = this.startBriefStream(discussion);
-    let generatedBrief;
-    try {
-      generatedBrief = await this.organizer.createBrief({
-        discussion,
-        turns: successfulTurns,
-        signal,
-        onToolEvent: this.createToolEventHandler(discussion, {
-          model: config.organizerModel,
-          round: null,
-          phase: "organizer",
-        }),
-        onDelta: (delta) => this.appendBriefDelta(discussion, briefStream, delta),
-      });
-    } catch (error) {
-      this.throwIfStopped(discussionId, signal);
-      logAuditableError("organizer brief failed", error, { discussionId });
-      generatedBrief = fallbackBriefFromTurns({ turns: successfulTurns });
-      await this.store.addEvent(discussionId, "brief_fallback", {
-        error: "An error occurred while generating the auditable summary.",
-      });
-    }
+    const generatedBrief = await this.createBriefWithRetry({ discussion, turns: successfulTurns, briefStream, signal });
     this.throwIfStopped(discussionId, signal);
     const brief = annotateEarlyCompletion(generatedBrief, completionReason, endedAtRound, discussion.mode);
     const savedBrief = await this.store.saveBrief(discussionId, "completed", brief);
@@ -581,6 +572,13 @@ export class DiscussionOrchestrator {
   }
 
   async completeParticipant({ discussion, model, messages, round, phase, signal, onDelta }) {
+    return runWithTimeout(
+      (attemptSignal) => this.completeParticipantAttempt({ discussion, model, messages, round, phase, signal: attemptSignal, onDelta }),
+      { signal, timeoutMs: this.participantTimeoutMs, message: "Model response timed out." },
+    );
+  }
+
+  async completeParticipantAttempt({ discussion, model, messages, round, phase, signal, onDelta }) {
     assertPromptFits(messages, discussion.mode);
     const responseFormat = discussion.mode === "auditable" ? participantResponseFormat : undefined;
     let content;
@@ -597,6 +595,55 @@ export class DiscussionOrchestrator {
     }
     if (discussion.mode === "regular") return content;
     return this.validateOrRepairAuditableContent({ discussion, model, messages, content, round, signal });
+  }
+
+  async createBriefWithRetry({ discussion, turns, briefStream, signal }) {
+    let activeAttempt = 0;
+    let lastError;
+    for (let attempt = 1; attempt <= this.summaryMaxAttempts; attempt += 1) {
+      activeAttempt = attempt;
+      try {
+        return await runWithTimeout(
+          (attemptSignal) => this.organizer.createBrief({
+            discussion,
+            turns,
+            signal: attemptSignal,
+            onToolEvent: this.createToolEventHandler(discussion, {
+              model: config.organizerModel,
+              round: null,
+              phase: "organizer",
+            }),
+            onDelta: (delta) => {
+              if (activeAttempt === attempt) this.appendBriefDelta(discussion, briefStream, delta);
+            },
+          }),
+          { signal, timeoutMs: this.summaryTimeoutMs, message: "Summary generation timed out." },
+        );
+      } catch (error) {
+        this.throwIfStopped(discussion.id, signal);
+        lastError = error;
+        logAuditableError("organizer brief attempt failed", error, { discussionId: discussion.id, attempt });
+        activeAttempt += 1;
+        if (attempt < this.summaryMaxAttempts) {
+          briefStream.content = "";
+          briefStream.status = "retrying";
+          await this.store.addEvent(discussion.id, "brief_retrying", {
+            attempt: attempt + 1,
+            maxAttempts: this.summaryMaxAttempts,
+          });
+        }
+      }
+    }
+
+    logAuditableError("organizer brief failed", lastError, { discussionId: discussion.id });
+    await this.store.addEvent(discussion.id, "brief_fallback", {
+      error: discussion.mode === "auditable"
+        ? "An error occurred while generating the auditable summary."
+        : "The final summary could not be generated. Completed council responses remain available above.",
+    });
+    return discussion.mode === "auditable"
+      ? fallbackBriefFromTurns({ turns })
+      : fallbackRegularBrief(this.summaryMaxAttempts);
   }
 
   async requestParticipantContent({ discussion, model, messages, round, phase, responseFormat, signal, onDelta }) {
@@ -812,6 +859,43 @@ export class DiscussionOrchestrator {
     if (this.isStopped(discussionId, signal)) {
       throw new Error("This operation was aborted");
     }
+  }
+}
+
+async function runWithTimeout(operation, { signal, timeoutMs, message }) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return operation(signal);
+  if (signal?.aborted) throw new Error("This operation was aborted");
+
+  const controller = new AbortController();
+  let timeout;
+  let removeParentAbort = () => {};
+  const timeoutPromise = new Promise((_, reject) => {
+    timeout = setTimeout(() => {
+      controller.abort();
+      const error = new Error(message);
+      error.code = "REQUEST_TIMEOUT";
+      reject(error);
+    }, timeoutMs);
+  });
+  const parentAbortPromise = new Promise((_, reject) => {
+    if (!signal) return;
+    const abort = () => {
+      controller.abort();
+      reject(new Error("This operation was aborted"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    removeParentAbort = () => signal.removeEventListener("abort", abort);
+  });
+
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => operation(controller.signal)),
+      timeoutPromise,
+      parentAbortPromise,
+    ]);
+  } finally {
+    clearTimeout(timeout);
+    removeParentAbort();
   }
 }
 

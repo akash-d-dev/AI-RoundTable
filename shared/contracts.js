@@ -38,28 +38,46 @@ export const toolAccessSchema = z
   .default({ internet: false });
 
 export const DEFAULT_MODELS = [
-  "openai/gpt-4.1-mini",
-  "xai/grok-4.1-fast-non-reasoning",
+  "openai/gpt-5",
+  "anthropic/claude-sonnet-5",
 ];
 
 export const CURATED_MODELS = [
   {
-    id: "openai/gpt-4.1-mini",
-    label: "GPT 4.1 Mini",
+    id: "openai/gpt-5",
+    label: "GPT 5",
+    provider: "OpenAI",
+    roleHint: "General-purpose frontier model",
+  },
+  {
+    id: "openai/gpt-4.1",
+    label: "GPT 4.1",
     provider: "OpenAI",
     roleHint: "Pragmatic generalist",
   },
   {
-    id: "xai/grok-4.1-fast-non-reasoning",
-    label: "Grok 4.1 Fast Non-Reasoning",
-    provider: "xAI",
-    roleHint: "Fast current-events analyst",
+    id: "anthropic/claude-sonnet-5",
+    label: "Claude Sonnet 5",
+    provider: "Anthropic",
+    roleHint: "Balanced Anthropic reasoner",
   },
   {
-    id: "google/gemini-3.1-flash-lite-preview",
+    id: "anthropic/claude-haiku-4.5",
+    label: "Claude Haiku 4.5",
+    provider: "Anthropic",
+    roleHint: "Fast Anthropic responder",
+  },
+  {
+    id: "google/gemini-3.1-flash-lite",
     label: "Gemini 3.1 Flash Lite",
     provider: "Google",
     roleHint: "Fast lightweight responder",
+  },
+  {
+    id: "x-ai/grok-4.3",
+    label: "Grok 4.3",
+    provider: "xAI",
+    roleHint: "Current-events analyst",
   },
   {
     id: "amazon/nova-micro-v1",
@@ -78,6 +96,12 @@ export const CURATED_MODELS = [
     label: "DeepSeek Chat",
     provider: "DeepSeek",
     roleHint: "Cost-aware reasoner",
+  },
+  {
+    id: "nvidia/nemotron-3-ultra-550b-a55b",
+    label: "Nemotron 3 Ultra",
+    provider: "NVIDIA",
+    roleHint: "Large-scale open reasoner",
   },
 ];
 

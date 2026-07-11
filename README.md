@@ -90,7 +90,7 @@ Google uses the `openid`, `email`, and `profile` scopes. The server stores only 
 Anonymous Regular-mode requests use a lifetime logical Mesh-hit allowance keyed by a one-way HMAC of the client IP. Configure a separate secret for this identity hash; never reuse or expose it to the browser:
 
 ```bash
-GUEST_MESH_HIT_LIMIT=10
+GUEST_MESH_HIT_LIMIT=50
 GUEST_IP_HASH_SECRET=<independent-long-random-secret>
 CLIENT_IP_SOURCE=socket
 ```

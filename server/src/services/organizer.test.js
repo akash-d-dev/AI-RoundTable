@@ -164,6 +164,15 @@ describe("OrganizerService regular mode", () => {
     expect(brief.agreements).toEqual([]);
     expect(brief.invalidItems).toEqual([]);
   });
+
+  it("rejects an empty summary so the orchestrator can retry", async () => {
+    const organizer = new OrganizerService({ completeText: async () => "   " });
+
+    await expect(organizer.createBrief({
+      discussion: { mode: "regular", question: "Which option?", context: "" },
+      turns: [],
+    })).rejects.toThrow("Organizer returned an empty summary");
+  });
 });
 
 describe("OrganizerService auditable mode", () => {

@@ -781,6 +781,7 @@ export function ChatPage() {
             mode={mode}
             liveTurns={workspace.liveTurns}
             liveBriefs={workspace.liveBriefs}
+            researchActivity={workspace.researchActivity}
             isLoading={isLoading}
             collapseState={collapseState}
             onToggleRound={(roundKey) => patchWorkspace(mode, {

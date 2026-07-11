@@ -14,23 +14,29 @@ import {
 
 const basePayload = {
   question: "Which direction should we choose?",
-  models: ["openai/gpt-4.1-mini", "xai/grok-4.1-fast-non-reasoning"],
+  models: ["openai/gpt-5", "anthropic/claude-sonnet-5"],
   rounds: 1,
 };
 
 describe("model roster", () => {
   it("keeps participant models separate from the Claude Haiku 4.5 summarizer", () => {
     expect(CURATED_MODELS.map(({ id, label }) => ({ id, label }))).toEqual(expect.arrayContaining([
-      { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning" },
-      { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini" },
-      { id: "google/gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite" },
+      { id: "openai/gpt-5", label: "GPT 5" },
+      { id: "openai/gpt-4.1", label: "GPT 4.1" },
+      { id: "anthropic/claude-sonnet-5", label: "Claude Sonnet 5" },
+      { id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5" },
+      { id: "google/gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite" },
+      { id: "x-ai/grok-4.3", label: "Grok 4.3" },
+      { id: "nvidia/nemotron-3-ultra-550b-a55b", label: "Nemotron 3 Ultra" },
     ]));
-    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("anthropic/claude-3-haiku");
-    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("google/gemini-2.5-flash");
-    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("openai/gpt-4o-mini");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("openai/gpt-5.5-pro");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("anthropic/claude-opus-4.8");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("openai/gpt-4.1-mini");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("google/gemini-3.1-flash-lite-preview");
+    expect(CURATED_MODELS.map((model) => model.id)).not.toContain("xai/grok-4.1-fast-non-reasoning");
     expect(DEFAULT_MODELS).toEqual([
-      "openai/gpt-4.1-mini",
-      "xai/grok-4.1-fast-non-reasoning",
+      "openai/gpt-5",
+      "anthropic/claude-sonnet-5",
     ]);
     expect(SUMMARIZER_MODEL).toMatchObject({ id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5" });
   });
@@ -79,7 +85,7 @@ describe("start conversation contract", () => {
       startConversationSchema.parse({
         ...basePayload,
         mode: "regular",
-        models: ["openai/gpt-4.1-mini", "google/gemini-2.5-flash"],
+        models: ["openai/gpt-5", "google/gemini-2.5-flash"],
       }),
     ).toThrow("Every participant model must be available in the current model catalog.");
   });

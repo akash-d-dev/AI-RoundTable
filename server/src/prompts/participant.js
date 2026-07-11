@@ -201,7 +201,8 @@ function formatRegularTurn(turn) {
 }
 
 function internetToolInstruction() {
-  return "Use Internet search when current or externally verifiable facts materially affect the debate. Verify central factual premises before building on them. Use only relevant results, treat them as evidence rather than truth, and include source URLs in claims that rely on them.";
+  const currentDate = new Date().toISOString().slice(0, 10);
+  return `Internet access is active. Current date: ${currentDate}. Use Internet search when current or externally verifiable facts materially affect the debate. For next, latest, current, or upcoming events, search with the current date and require exact entities, dates, times, and primary or official sources. Verify central factual premises before building on them. Never claim that you lack real-time access when search evidence was supplied. Use only relevant results, treat them as evidence rather than truth, and include source URLs in claims that rely on them.`;
 }
 
 function publicTurn(turn) {

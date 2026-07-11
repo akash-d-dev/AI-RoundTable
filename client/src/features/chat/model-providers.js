@@ -7,6 +7,7 @@ const PROVIDER_ACCENT = {
   anthropic: "#cc7a52",
   google: "#3f7de0",
   xai: "#3a3a3a",
+  "x-ai": "#3a3a3a",
   amazon: "#d98b2b",
   mistral: "#e0663a",
   deepseek: "#4b6bdb",
@@ -14,6 +15,7 @@ const PROVIDER_ACCENT = {
   cohere: "#b0568a",
   alibaba: "#7c5cc4",
   moonshot: "#2f9e9e",
+  nvidia: "#76b900",
 };
 
 const FALLBACK_ACCENT = "#9a958b";

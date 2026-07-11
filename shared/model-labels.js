@@ -4,8 +4,11 @@ const KNOWN_LABELS = new Map([
   ...CURATED_MODELS,
   SUMMARIZER_MODEL,
   { id: "openai/gpt-4o-mini", label: "GPT 4o Mini" },
+  { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini" },
   { id: "anthropic/claude-3-haiku", label: "Claude 3 Haiku" },
   { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  { id: "google/gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite" },
+  { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning" },
 ].map((model) => [model.id, model.label]));
 
 export function shortModelName(model) {

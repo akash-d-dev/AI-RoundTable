@@ -111,7 +111,7 @@ function normalizeCounter(value) {
 }
 
 export class GuestAccessService {
-  constructor({ repository, limit = 10, ipHashSecret = "", clientIpSource = "socket" }) {
+  constructor({ repository, limit = 50, ipHashSecret = "", clientIpSource = "socket" }) {
     if (!repository) throw new TypeError("Guest quota repository is required");
     if (!Number.isInteger(limit) || limit < 0) throw new TypeError("Guest Mesh-hit limit must be a non-negative integer");
     this.repository = repository;

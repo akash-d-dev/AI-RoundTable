@@ -451,6 +451,117 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(fallbackEvent?.payload.error).toBe("An error occurred while generating the auditable summary.");
     expect(fallbackEvent?.payload.error).not.toContain("invalid JSON");
   });
+
+  it("times out a stuck regular organizer attempt and retries the summary", async () => {
+    const store = new MemoryStore();
+    let organizerAttempts = 0;
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
+      streamText: vi.fn(async ({ messages, signal, onDelta }) => {
+        if (!messages[0].content.includes("AI Council recorder and synthesizer")) return "Debate response.";
+        organizerAttempts += 1;
+        if (organizerAttempts === 1) {
+          return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+        }
+        await onDelta?.("Recovered summary.");
+        return "Recovered summary.";
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({
+      store,
+      meshGateway: gateway,
+      retentionHours: 24,
+      summaryTimeoutMs: 10,
+      summaryMaxAttempts: 2,
+    });
+
+    const discussion = await orchestrator.create({
+      question: "Can summary generation recover?",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+    const events = await store.listEvents(discussion.id);
+
+    expect(snapshot.discussion.status).toBe("completed");
+    expect(snapshot.brief.payload.outcome).toBe("Recovered summary.");
+    expect(organizerAttempts).toBe(2);
+    expect(events.find((event) => event.type === "brief_retrying")?.payload).toMatchObject({ attempt: 2, maxAttempts: 2 });
+  });
+
+  it("uses a safe terminal fallback when every regular summary attempt fails", async () => {
+    const store = new MemoryStore();
+    let organizerAttempts = 0;
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
+      streamText: vi.fn(async ({ messages }) => {
+        if (!messages[0].content.includes("AI Council recorder and synthesizer")) return "Debate response.";
+        organizerAttempts += 1;
+        throw new Error("provider unavailable");
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({
+      store,
+      meshGateway: gateway,
+      retentionHours: 24,
+      summaryTimeoutMs: 10,
+      summaryMaxAttempts: 2,
+    });
+
+    const discussion = await orchestrator.create({
+      question: "Can summary failure terminate safely?",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.discussion.status).toBe("completed");
+    expect(snapshot.brief.payload).toMatchObject({
+      generationStatus: "fallback",
+      outcome: "The final summary could not be generated after two attempts. Completed council responses remain available above.",
+    });
+    expect(organizerAttempts).toBe(2);
+  });
+
+  it("times out one stuck participant and continues to the organizer", async () => {
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: `Opening from ${model}` }))),
+      streamText: vi.fn(async ({ model, messages, signal }) => {
+        if (messages[0].content.includes("AI Council recorder and synthesizer")) return "Summary after participant timeout.";
+        if (model === MODELS[1]) {
+          return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+        }
+        return "Debate response.";
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({
+      store,
+      meshGateway: gateway,
+      retentionHours: 24,
+      participantTimeoutMs: 10,
+    });
+
+    const discussion = await orchestrator.create({
+      question: "Can a slow participant block completion?",
+      context: "",
+      mode: "regular",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+
+    expect(snapshot.discussion.status).toBe("completed");
+    expect(snapshot.turns.find((turn) => turn.round === 1 && turn.model === MODELS[1])).toMatchObject({
+      status: "failed",
+      error: "An error occurred while generating this model response.",
+    });
+    expect(snapshot.brief.payload.outcome).toBe("Summary after participant timeout.");
+  });
 });
 
 describe("DiscussionOrchestrator round barriers", () => {

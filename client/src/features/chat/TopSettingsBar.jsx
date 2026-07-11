@@ -55,14 +55,14 @@ export function TopSettingsBar({
             Mesh hits: {meshCalls}
           </span>
 
-          {executionMode === "compare-demo" ? (
+          {/* {executionMode === "compare-demo" ? (
             <span
               className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-[4.5px] text-[11px] font-bold text-amber-800"
               title="Diagnostic mode uses real Mesh Compare calls that may still be billed"
             >
               Compare demo · billable
             </span>
-          ) : null}
+          ) : null} */}
 
           {quota ? (
             <span className="rounded-full bg-amber-50 px-2.5 py-[4.5px] text-[11px] font-bold text-amber-700">

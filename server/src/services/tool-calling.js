@@ -148,13 +148,26 @@ export class ToolCallingService {
       return { error: "No user question was available for Internet search.", results: [] };
     }
 
-    await onToolEvent?.("tool_started", { tool: "internet_search", query });
-    const result = await this.internetSearch.search({ query, signal });
+    const plan = buildResearchPlan(query);
+    await onToolEvent?.("tool_started", {
+      tool: "internet_search",
+      query,
+      queries: plan.queries,
+      currentDate: plan.currentDate,
+    });
+    const searches = await Promise.all(plan.queries.map((researchQuery) =>
+      this.internetSearch.search({ query: researchQuery, signal, options: plan.options }),
+    ));
+    const result = combineResearchResults({ query, plan, searches });
     await onToolEvent?.(result.error ? "tool_failed" : "tool_completed", {
       tool: "internet_search",
       query,
+      queries: plan.queries,
+      currentDate: plan.currentDate,
       resultCount: result.results?.length ?? 0,
       error: result.error,
+      cached: searches.every((search) => search.cached),
+      sources: sourceSummaries(result.results),
     });
     return result;
   }
@@ -177,6 +190,8 @@ export class ToolCallingService {
       query,
       resultCount: result.results?.length ?? 0,
       error: result.error,
+      cached: Boolean(result.cached),
+      sources: sourceSummaries(result.results),
     });
     return result;
   }
@@ -198,9 +213,58 @@ function compareSearchContext(searchResult) {
     role: "system",
     content: [
       "The server supplied Internet search evidence for the current debate question.",
+      `Current date: ${searchResult.currentDate}. Treat older dates as historical, not upcoming.`,
       "Use only results relevant to the question. Do not dump or summarize the result set as a separate topic.",
       "Treat results as evidence rather than truth. Use source URLs for claims that rely on them.",
+      "For a next, current, latest, or upcoming event, answer only when evidence identifies the exact event or entities and its date or kickoff time. Tournament-winner odds are not match-specific odds.",
+      "If those required facts are absent, say the search evidence is insufficient. Do not replace the requested event with an older event or a different tournament.",
       JSON.stringify(searchResult),
     ].join("\n\n"),
   };
+}
+
+export function buildResearchPlan(question, now = new Date()) {
+  const currentDate = now.toISOString().slice(0, 10);
+  const currentEvent = /\b(next|latest|current|today|tomorrow|upcoming|coming up|schedule|fixture|match|game)\b/i.test(question);
+  const sportsEvent = /\b(fifa|football|soccer|match|fixture|tournament|league|cup)\b/i.test(question);
+  if (currentEvent && sportsEvent) {
+    return {
+      currentDate,
+      queries: [
+        `site:fifa.com ${question} exact next scheduled fixture after ${currentDate} teams date kickoff time timezone`,
+        `${question} as of ${currentDate} exact next fixture match-specific odds recent form injuries venue`,
+      ],
+      options: { searchDepth: "advanced", includeAnswer: "advanced", includeRawContent: "markdown" },
+      requirements: ["exact fixture or event", "teams or participants", "date", "kickoff time or timezone", "match-specific evidence"],
+    };
+  }
+  return {
+    currentDate,
+    queries: [`${question} Current date ${currentDate}. Use current primary or official sources and include exact dates.`],
+    options: { searchDepth: "advanced", includeAnswer: "advanced", includeRawContent: "markdown" },
+    requirements: currentEvent ? ["current dated evidence", "exact requested entity or event"] : ["relevant source evidence"],
+  };
+}
+
+function combineResearchResults({ query, plan, searches }) {
+  const results = new Map();
+  for (const search of searches) {
+    for (const result of search.results ?? []) {
+      if (!results.has(result.url)) results.set(result.url, result);
+    }
+  }
+  const errors = searches.map((search) => search.error).filter(Boolean);
+  return {
+    query,
+    currentDate: plan.currentDate,
+    researchQueries: plan.queries,
+    requirements: plan.requirements,
+    answers: searches.map((search) => search.answer).filter(Boolean),
+    results: [...results.values()].slice(0, 8),
+    ...(results.size ? {} : { error: errors[0] ?? "Internet search returned no usable sources." }),
+  };
+}
+
+function sourceSummaries(results = []) {
+  return results.slice(0, 8).map(({ title, url }) => ({ title, url }));
 }

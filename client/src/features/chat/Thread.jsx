@@ -18,7 +18,7 @@ const EMPTY_STATE = {
   },
 };
 
-export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, collapseState, onToggleRound, isLoading = false, autoScroll = true }) {
+export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, researchActivity = {}, collapseState, onToggleRound, isLoading = false, autoScroll = true }) {
   const bottomRef = useRef(null);
   const exchanges = conversation?.exchanges ?? [];
   const liveSize = Object.values(liveTurns).reduce(
@@ -68,6 +68,7 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
           mode={conversation.conversation.mode}
           liveTurns={Object.values(liveTurns[exchange.discussion.id] ?? {})}
           liveBrief={liveBriefs[exchange.discussion.id] ?? null}
+          research={researchActivity[exchange.discussion.id] ?? null}
           collapsedRounds={collapseState?.collapsedRounds ?? {}}
           onToggleRound={onToggleRound}
         />
@@ -77,7 +78,7 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
   );
 }
 
-function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds, onToggleRound }) {
+function ExchangeThread({ exchange, mode, liveTurns, liveBrief, research, collapsedRounds, onToggleRound }) {
   const { brief, discussion, turns } = exchange;
   const visibleTurns = useMemo(() => mergeTurns(turns, liveTurns), [turns, liveTurns]);
   const rounds = useMemo(() => buildRoundGroups(visibleTurns, mode), [visibleTurns, mode]);
@@ -88,6 +89,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
   return (
     <div className="space-y-3">
       <UserBubble text={discussion.question} />
+      {discussion.tools?.internet && research ? <ResearchStatus research={research} /> : null}
 
       {/* Round labels sit outside the h-scroll so they stay viewport-centered.
           Model columns scroll horizontally per round when they overflow. */}
@@ -147,9 +149,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           <span className="h-2 w-2 animate-pulse rounded-full bg-mesh" aria-hidden="true" />
           {isSubmitting
             ? "Sending message..."
-            : visibleTurns.length
-              ? "Waiting for next model turn..."
-              : "Agents are preparing responses..."}
+            : liveBrief?.status === "retrying"
+              ? `Retrying final summary (${liveBrief.attempt}/${liveBrief.maxAttempts})...`
+              : liveBrief
+                ? "Building final summary..."
+                : visibleTurns.length
+                  ? "Waiting for next model turn..."
+                  : "Agents are preparing responses..."}
         </div>
       ) : null}
       {liveBrief && mode === "auditable" ? (
@@ -174,6 +180,39 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ResearchStatus({ research }) {
+  if (research.status === "searching") {
+    return (
+      <div className="mx-[5%] flex items-center gap-2 rounded-xl border border-line bg-subtle px-3 py-2 text-xs font-semibold text-tertiary" role="status">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-mesh" aria-hidden="true" />
+        Searching current sources...
+      </div>
+    );
+  }
+  if (research.status === "failed") {
+    return <div className="mx-[5%] rounded-xl border border-line bg-subtle px-3 py-2 text-xs font-semibold text-tertiary" role="status">Internet research could not be completed.</div>;
+  }
+  const sources = research.sources ?? [];
+  return (
+    <details className="mx-[5%] rounded-xl border border-line bg-subtle px-3 py-2 text-xs text-tertiary">
+      <summary className="cursor-pointer font-semibold text-secondary">
+        Internet research · {research.resultCount || sources.length} sources
+      </summary>
+      {sources.length ? (
+        <ul className="mt-2 space-y-1.5">
+          {sources.map((source) => (
+            <li key={source.url}>
+              <a className="font-medium text-mesh underline underline-offset-2" href={source.url} target="_blank" rel="noreferrer">
+                {source.title || source.url}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="mt-2">No source links were returned.</p>}
+    </details>
   );
 }
 

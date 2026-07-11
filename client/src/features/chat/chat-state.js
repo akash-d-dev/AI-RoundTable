@@ -16,6 +16,7 @@ export function createWorkspace() {
     isSubmitting: false,
     liveTurns: {},
     liveBriefs: {},
+    researchActivity: {},
     rounds: 2,
     selectedModels: [...DEFAULT_MODELS],
     collapseState: createCollapseState(),
@@ -168,6 +169,30 @@ export function applyStreamEvent(workspace, discussionId, event) {
     return workspace;
   }
 
+  if (["tool_started", "tool_completed", "tool_failed"].includes(event.type)) {
+    const current = workspace.researchActivity[discussionId] ?? { queries: [], sources: [] };
+    const sources = mergeSources(current.sources, event.data.sources);
+    return {
+      ...workspace,
+      researchActivity: {
+        ...workspace.researchActivity,
+        [discussionId]: {
+          ...current,
+          currentDate: event.data.currentDate ?? current.currentDate,
+          queries: event.data.queries ?? current.queries,
+          sources,
+          resultCount: Math.max(current.resultCount ?? 0, event.data.resultCount ?? 0, sources.length),
+          cached: event.data.cached ?? current.cached,
+          status: {
+            tool_started: "searching",
+            tool_completed: "completed",
+            tool_failed: "failed",
+          }[event.type],
+        },
+      },
+    };
+  }
+
   if (event.type === "stream_snapshot") {
     return {
       ...workspace,
@@ -213,6 +238,22 @@ export function applyStreamEvent(workspace, discussionId, event) {
   }
   if (event.type === "brief_started") {
     return { ...workspace, liveBriefs: { ...workspace.liveBriefs, [discussionId]: event.data.brief } };
+  }
+  if (event.type === "brief_retrying") {
+    return {
+      ...workspace,
+      liveBriefs: {
+        ...workspace.liveBriefs,
+        [discussionId]: {
+          discussionId,
+          mode: exchange.discussion.mode,
+          content: "",
+          status: "retrying",
+          attempt: event.data.attempt,
+          maxAttempts: event.data.maxAttempts,
+        },
+      },
+    };
   }
   if (event.type === "brief_delta") {
     const current = workspace.liveBriefs[discussionId] ?? { content: "", status: "streaming" };
@@ -434,6 +475,14 @@ function updateExchange(workspace, discussionId, updater) {
         exchange.discussion.id === discussionId ? updater(exchange) : exchange),
     },
   };
+}
+
+function mergeSources(current = [], incoming = []) {
+  const sources = new Map(current.map((source) => [source.url, source]));
+  for (const source of incoming ?? []) {
+    if (source?.url) sources.set(source.url, source);
+  }
+  return [...sources.values()];
 }
 
 function upsertTurns(currentTurns = [], incomingTurns = []) {

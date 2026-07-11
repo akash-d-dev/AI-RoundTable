@@ -18,11 +18,11 @@ describe("discussion routes", () => {
       const response = await app.inject({ method: "GET", url: "/api/models" });
       const payload = response.json();
       expect(payload.models.map((model) => model.id)).toEqual(expect.arrayContaining([
-        "openai/gpt-4.1-mini",
-        "xai/grok-4.1-fast-non-reasoning",
-        "google/gemini-3.1-flash-lite-preview",
+        "openai/gpt-5",
+        "x-ai/grok-4.3",
+        "google/gemini-3.1-flash-lite",
       ]));
-      expect(payload.models.find((model) => model.id === "google/gemini-3.1-flash-lite-preview")).toMatchObject({
+      expect(payload.models.find((model) => model.id === "google/gemini-3.1-flash-lite")).toMatchObject({
         label: "Gemini 3.1 Flash Lite",
         provider: "Google",
       });
@@ -92,7 +92,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Which MVP direction should our hackathon team choose for the auditable AI room?",
         context: "Judges care about uniqueness, polish, completeness, and real-world utility.",
-        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1", "xai/grok-4.1-fast-non-reasoning"],
+        models: ["openai/gpt-5", "amazon/nova-micro-v1", "x-ai/grok-4.3"],
         rounds: 1,
       },
     });
@@ -132,7 +132,7 @@ describe("discussion routes", () => {
         question: "Which MVP direction should our hackathon team choose for a fun council debate?",
         context: "Judges care about uniqueness and polish.",
         mode: "regular",
-        models: ["openai/gpt-4.1-mini", "mistral/mistral-large-3-675b-instruct"],
+        models: ["openai/gpt-5", "mistral/mistral-large-3-675b-instruct"],
         rounds: 1,
       },
     });
@@ -185,7 +185,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Can Compare drive every stage of this diagnostic debate?",
         mode: "regular",
-        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-5", "amazon/nova-micro-v1"],
         rounds: 1,
       },
     });
@@ -213,7 +213,7 @@ describe("discussion routes", () => {
       url: "/api/discussions",
       payload: {
         question: "What current evidence should our team consider?",
-        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-5", "amazon/nova-micro-v1"],
         rounds: 1,
         tools: { internet: true },
       },
@@ -249,7 +249,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Can this discussion stop without showing aborted model failures?",
         mode: "regular",
-        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-5", "amazon/nova-micro-v1"],
         rounds: 1,
       },
     });
@@ -290,7 +290,7 @@ describe("discussion routes", () => {
       payload: {
         question: "Which MVP direction should our team choose first?",
         context: "Keep answers concise.",
-        models: ["openai/gpt-4.1-mini", "amazon/nova-micro-v1"],
+        models: ["openai/gpt-5", "amazon/nova-micro-v1"],
         rounds: 1,
       },
     });
@@ -314,9 +314,9 @@ describe("discussion routes", () => {
       "deepseek/deepseek-chat",
       "mistral/mistral-large-3-675b-instruct",
     ]);
-    expect(secondSnapshot.json().discussion.context).toContain("GPT 4.1 Mini");
+    expect(secondSnapshot.json().discussion.context).toContain("GPT 5");
     expect(secondSnapshot.json().discussion.context).toContain("Nova Micro");
-    expect(secondSnapshot.json().discussion.context).not.toContain("openai/gpt-4.1-mini");
+    expect(secondSnapshot.json().discussion.context).not.toContain("openai/gpt-5");
     expect(secondSnapshot.json().discussion.context).not.toContain("amazon/nova-micro-v1");
 
     await waitForDiscussion(app, secondId, "completed");
