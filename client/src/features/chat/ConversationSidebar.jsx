@@ -231,7 +231,7 @@ export function ConversationSidebar({
 
   return (
     <>
-      <aside className="conversation-sidebar sticky top-[72px] hidden h-[calc(100vh-72px)] w-[262px] shrink-0 flex-col border-r border-line bg-surface/80 lg:flex">
+      <aside className="conversation-sidebar hidden h-full w-[262px] shrink-0 flex-col border-r border-line bg-subtle lg:flex">
         {content}
       </aside>
 
@@ -251,7 +251,7 @@ export function ConversationSidebar({
             role="dialog"
             aria-modal="true"
             aria-label="Chat history"
-            className="conversation-sidebar relative flex h-full w-[min(320px,85vw)] flex-col border-r border-line bg-surface shadow-menu"
+            className="conversation-sidebar relative flex h-full w-[min(320px,85vw)] flex-col border-r border-line bg-subtle shadow-menu"
           >
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <p className="font-bold text-primary">Chat history</p>

@@ -47,14 +47,14 @@ export function AccountMenu({ theme, user, onToggleTheme, onLogout }) {
         aria-expanded={isOpen}
         aria-haspopup="menu"
         onClick={() => setIsOpen((current) => !current)}
-        className={`focus-ring flex h-[42px] items-center rounded-2xl border border-line bg-elevated text-secondary shadow-surface transition hover:bg-subtle ${
-          user ? "gap-2 px-2.5" : "w-[42px] justify-center"
+        className={`focus-ring flex h-[38px] items-center rounded-2xl border border-line bg-elevated text-secondary shadow-surface transition hover:bg-subtle ${
+          user ? "gap-1.5 px-2" : "w-[38px] justify-center"
         }`}
       >
         {user ? (
           <>
             <Avatar user={user} failed={avatarFailed} onError={() => setAvatarFailed(true)} />
-            <span className="hidden max-w-32 truncate text-[13px] font-semibold sm:block" title={user.email}>
+            <span className="hidden max-w-32 truncate text-[12px] font-semibold sm:block" title={user.email}>
               {label}
             </span>
             <ChevronIcon isOpen={isOpen} />
@@ -125,11 +125,11 @@ function Avatar({ user, failed, onError }) {
     .toUpperCase();
 
   if (user.avatarUrl && !failed) {
-    return <img src={user.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover" onError={onError} />;
+    return <img src={user.avatarUrl} alt="" className="h-6 w-6 rounded-full object-cover" onError={onError} />;
   }
 
   return (
-    <span aria-hidden="true" className="grid h-7 w-7 place-items-center rounded-full bg-muted text-[11px] font-bold text-secondary">
+    <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-full bg-muted text-[10px] font-bold text-secondary">
       {initials}
     </span>
   );

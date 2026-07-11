@@ -733,7 +733,7 @@ export function ChatPage() {
   const showLoginAction = isGuest && (quotaBlocked || ["LOGIN_REQUIRED", "GUEST_MESH_QUOTA_EXCEEDED"].includes(errorCode));
 
   return (
-    <main className="flex min-h-screen flex-col bg-canvas text-sm text-primary">
+    <main className="flex h-dvh flex-col overflow-hidden bg-canvas text-sm text-primary">
       <TopSettingsBar
         mode={mode}
         onModeChange={changeMode}
@@ -775,7 +775,7 @@ export function ChatPage() {
           />
         ) : null}
 
-        <div className="chat-main flex min-w-0 flex-1 flex-col">
+        <div className="chat-main flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           <Thread
             conversation={conversation}
             mode={mode}

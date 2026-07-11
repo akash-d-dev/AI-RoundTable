@@ -7,7 +7,7 @@ export default {
       colors: {
         ink: "#111827",
         paper: "#f8fafc",
-        mesh: "#5b5cf6",
+        mesh: "#4f46e5",
         canvas: "rgb(var(--color-canvas) / <alpha-value>)",
         surface: "rgb(var(--color-surface) / <alpha-value>)",
         elevated: "rgb(var(--color-elevated) / <alpha-value>)",
