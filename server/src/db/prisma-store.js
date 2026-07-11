@@ -455,8 +455,20 @@ export class PrismaStore {
     return this.getAuthSessionByTokenDigest(tokenDigest);
   }
 
+  async findAuthSessionById(id) {
+    const row = await this.prisma.authSession.findUnique({
+      where: { id },
+      include: { user: true },
+    });
+    return toAuthSession(row);
+  }
+
   async deleteAuthSessionByTokenDigest(tokenDigest) {
     await this.prisma.authSession.delete({ where: { tokenDigest } }).catch(() => null);
+  }
+
+  async deleteAuthSessionById(id) {
+    await this.prisma.authSession.delete({ where: { id } }).catch(() => null);
   }
 
   async deleteExpiredAuthSessions(now = new Date()) {

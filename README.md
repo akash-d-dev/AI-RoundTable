@@ -146,6 +146,7 @@ Guests see a lock on the tab and stay on Regular.
 
 Google OAuth is optional.
 Without it, the app stays guest-only and still runs Regular debates.
+Signed-in sessions use an HS256 JWT stored by the SPA and sent as an `Authorization: Bearer` token, with a server-side session row retained for logout and revocation.
 
 ### Free-user Mesh quota (IP-based)
 

@@ -35,13 +35,13 @@ function repository() {
       return user;
     },
     async createAuthSession(input) {
-      sessions.set(input.tokenDigest, { id: "session-1", ...input, user: users.get(input.userId) });
+      sessions.set(input.id, { ...input, user: users.get(input.userId) });
     },
-    async findAuthSessionByTokenDigest(digest) {
-      return sessions.get(digest) ?? null;
+    async findAuthSessionById(id) {
+      return sessions.get(id) ?? null;
     },
-    async deleteAuthSessionByTokenDigest(digest) {
-      sessions.delete(digest);
+    async deleteAuthSessionById(id) {
+      sessions.delete(id);
     },
   };
 }
@@ -55,15 +55,15 @@ describe("auth routes", () => {
         user: null,
       });
       const login = await app.inject({ method: "GET", url: "/api/auth/google" });
-      expect(login.statusCode).toBe(200);
-      expect(login.body).toContain('"ok":false');
-      expect(login.body).toContain("not configured");
+      expect(login.statusCode).toBe(302);
+      expect(login.headers.location).toContain("http://localhost:5173/auth/callback#error=");
+      expect(decodeURIComponent(login.headers.location)).toContain("not+configured");
     } finally {
       await app.close();
     }
   });
 
-  it("validates OAuth state, creates a hashed session, and supports logout", async () => {
+  it("validates OAuth state, redirects with a JWT fragment, and revokes it on logout", async () => {
     const authService = new AuthService({
       repository: repository(),
       settings: settings(),
@@ -90,20 +90,21 @@ describe("auth routes", () => {
         url: `/api/auth/google/callback?code=code&state=${encodeURIComponent(state)}`,
         headers: { cookie: oauthCookie },
       });
-      expect(callback.statusCode).toBe(200);
-      expect(callback.body).toContain('"ok":true');
-      expect(callback.body).toContain('"displayName":"Person"');
-      expect(callback.body).toContain('BroadcastChannel("ai-council:auth:v1")');
-      expect(callback.headers["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
-      const sessionCookie = cookieValue(callback.headers["set-cookie"], "ai_council_session");
-      expect(sessionCookie).toBeTruthy();
+      expect(callback.statusCode).toBe(302);
+      expect(callback.headers["cache-control"]).toBe("no-store");
+      const callbackUrl = new URL(callback.headers.location);
+      expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toBe("http://localhost:5173/auth/callback");
+      const accessToken = new URLSearchParams(callbackUrl.hash.slice(1)).get("access_token");
+      expect(accessToken?.split(".")).toHaveLength(3);
+      expect(cookieValue(callback.headers["set-cookie"], "ai_council_session")).toBeUndefined();
 
-      const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: sessionCookie } });
+      const authorization = `Bearer ${accessToken}`;
+      const me = await app.inject({ method: "GET", url: "/api/auth/me", headers: { authorization } });
       expect(me.json()).toMatchObject({ authenticated: true, user: { email: "person@example.test", displayName: "Person" } });
 
-      const logout = await app.inject({ method: "POST", url: "/api/auth/logout", headers: { cookie: sessionCookie } });
+      const logout = await app.inject({ method: "POST", url: "/api/auth/logout", headers: { authorization } });
       expect(logout.json()).toEqual({ ok: true });
-      expect((await app.inject({ method: "GET", url: "/api/auth/me", headers: { cookie: sessionCookie } })).json()).toEqual({
+      expect((await app.inject({ method: "GET", url: "/api/auth/me", headers: { authorization } })).json()).toEqual({
         authenticated: false,
         user: null,
       });

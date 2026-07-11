@@ -1,3 +1,5 @@
+import { clearAccessToken, getAccessToken } from "./auth-token.js";
+
 const API_BASE = (import.meta.env?.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export function apiUrl(path) {
@@ -5,9 +7,13 @@ export function apiUrl(path) {
 }
 
 function apiFetch(path, options = {}) {
+  const token = getAccessToken();
+  const requestOptions = token
+    ? { ...options, headers: new Headers(options.headers) }
+    : options;
+  if (token) requestOptions.headers.set("Authorization", `Bearer ${token}`);
   return fetch(apiUrl(path), {
-    ...options,
-    credentials: "include",
+    ...requestOptions,
   });
 }
 
@@ -41,10 +47,12 @@ export async function saveUserContext(payload) {
 }
 
 export async function logout() {
-  const response = await apiFetch("/api/auth/logout", {
-    method: "POST",
-  });
-  return readJson(response);
+  try {
+    const response = await apiFetch("/api/auth/logout", { method: "POST" });
+    return await readJson(response);
+  } finally {
+    clearAccessToken();
+  }
 }
 
 export async function createDiscussion(payload) {
@@ -167,7 +175,11 @@ export async function retryDiscussionTurn(discussionId, turnId) {
 }
 
 export function openDiscussionEvents(id, handlers) {
-  const source = new EventSource(apiUrl(`/api/discussions/${id}/events`), { withCredentials: true });
+  const params = new URLSearchParams();
+  const token = getAccessToken();
+  if (token) params.set("access_token", token);
+  const query = params.size ? `?${params.toString()}` : "";
+  const source = new EventSource(apiUrl(`/api/discussions/${id}/events${query}`));
   const notify = (event) => {
     handlers.onEvent?.({
       type: event.type,

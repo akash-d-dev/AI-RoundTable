@@ -26,7 +26,6 @@ export async function buildApp({
   });
 
   await app.register(helmet, {
-    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
     crossOriginResourcePolicy: { policy: "cross-origin" },
     contentSecurityPolicy:
       config.env === "production"

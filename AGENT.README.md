@@ -31,8 +31,8 @@ Regular prompts use real model names and previous prose. Auditable prompts retai
 - Auto-growing message composer, Enter-to-send, Shift+Enter newline, immediate Stop, and a 2,000-character input cap.
 - Markdown rendering for model responses.
 - Tools modal with mode-specific Internet access state.
-- Google OAuth popup login, profile display, and logout.
-- Immediate popup-to-opener authentication handoff with `/auth/me` fallback recovery.
+- Google OAuth full-page redirect login, profile display, and logout.
+- JWT access tokens stored by the SPA and sent through Bearer authentication.
 - Guest chat state is React-only. It is not written to local storage and disappears after refresh.
 - Signed-in UI currently restores only the latest Regular or Auditable conversation.
 
@@ -40,8 +40,8 @@ Regular prompts use real model names and previous prose. Auditable prompts retai
 
 - Fastify REST API and production static frontend serving.
 - Google OAuth authorization-code flow.
-- Opaque HttpOnly session cookie; this is not JWT authentication.
-- Only the HMAC digest of the session token is stored in PostgreSQL.
+- HS256 JWT access tokens signed with `SESSION_SECRET`.
+- Revocable server-side `AuthSession` rows remain stored in PostgreSQL.
 - Google access and refresh tokens are not retained.
 - Owner-scoped persistent users, sessions, conversations, discussions, turns, events, and briefs.
 - Transient `MemoryStore` for guest conversations.
@@ -150,15 +150,15 @@ Guest IP handling:
 
 ## Authentication Flow
 
-1. The frontend opens `/api/auth/google` in a popup.
+1. The frontend saves its return path and navigates to `/api/auth/google`.
 2. Google returns an authorization code to `/api/auth/google/callback`.
 3. The server validates OAuth state, exchanges the code, and fetches the verified profile.
-4. The server upserts the user and creates an opaque random session token.
-5. Only the token HMAC digest is stored in `AuthSession`.
-6. The raw token is sent as an HttpOnly cookie: SameSite=Lax locally, SameSite=None with Secure in production.
-7. The popup posts the normalized user to the opener and closes.
-8. Every later API request resolves the cookie to an owner-scoped user.
-9. Logout deletes the database session and clears the cookie.
+4. The server upserts the user and creates a revocable `AuthSession` row.
+5. The server signs an HS256 JWT containing the user id, session id, and expiry.
+6. The server redirects to the SPA callback with the JWT in the URL fragment.
+7. The SPA stores the JWT in local storage and removes the callback fragment.
+8. Later API requests use `Authorization: Bearer`, while EventSource uses the token query parameter.
+9. Logout deletes the database session and clears the local token.
 
 Guest chats are not migrated into an account after login.
 
@@ -169,7 +169,7 @@ Guest chats are not migrated into an account after login.
 - `GET /api/models` — curated model list.
 - `GET /api/auth/me` — current authenticated user or `null`.
 - `GET /api/auth/google` — start Google login.
-- `GET /api/auth/google/callback` — OAuth callback and popup handoff.
+- `GET /api/auth/google/callback` - OAuth callback and SPA redirect.
 - `POST /api/auth/logout` — remove the session.
 - `GET /api/access` — allowed modes, tools, and guest quota state.
 
@@ -203,7 +203,8 @@ Important structured errors:
 
 ```text
 client/src/
-  features/chat/       Main chat page, navbar, thread, composer, auth popup, tools
+  features/auth/       OAuth callback and JWT storage handoff
+  features/chat/       Main chat page, navbar, thread, composer, tools
   features/brief/      Auditable decision brief
   features/room/       Turn cards and room rendering
   lib/api.js           Browser API client and SSE setup
@@ -313,7 +314,7 @@ Tests are colocated or grouped by subsystem:
 - Shared contracts and context limits.
 - Regular/Auditable prompts and organizer behavior.
 - Mesh tool-calling and Tavily normalization.
-- OAuth state, session cookie, logout, and popup messaging.
+- OAuth state, JWT Bearer authentication, session revocation, and redirect callback handling.
 - IP normalization, HMAC identity, quota boundaries, concurrency, and storage failure.
 - Guest mode/tool gates and structured errors.
 - Conversation first-send rollback, history pagination, ownership, and deletion.

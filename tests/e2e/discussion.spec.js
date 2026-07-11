@@ -8,7 +8,6 @@ test.beforeEach(async ({ page }, testInfo) => {
 });
 
 test("guest starts in Regular with Auditable and Internet locked", async ({ page }) => {
-  await stubLoginPopup(page);
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "AI Council" })).toBeVisible();
@@ -17,19 +16,20 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await expect(page.getByRole("button", { name: "Remove Claude Haiku 4.5" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove Claude 3 Haiku" })).toHaveCount(0);
   await expect(page.getByText("Summarizer", { exact: true })).toBeVisible();
-  await expect(page.getByText("Claude Haiku 4.5", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("Claude Haiku 4.5 · Anthropic · fixed final summarizer")).toBeVisible();
   await expect(page.getByRole("button", { name: "Gemini 2.5 Flash" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
   await expect(page.getByText("Mesh hits: 7")).toBeVisible();
   await expect(page.getByText("50/50 free hits left")).toBeVisible();
   await expect(page.getByPlaceholder("Ask the council...")).toHaveAttribute("maxlength", "2000");
 
-  await page.getByRole("button", { name: "auditable", exact: true }).click();
-  await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
-
   await page.getByRole("button", { name: "Open tools" }).click();
   await expect(page.getByRole("switch", { name: "Internet access" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Log in to enable" })).toBeVisible();
+
+  const authRequest = page.waitForRequest("**/api/auth/google");
+  await page.getByRole("button", { name: "auditable", exact: true }).click();
+  await authRequest;
 });
 
 test("Compare diagnostic keeps Internet tools available to signed-in users", async ({ page }) => {
@@ -119,41 +119,45 @@ test("context tracker shows usage and manually compacts a saved chat", async ({ 
   await expect(page.getByRole("button", { name: "Context window 10% used" })).toBeVisible();
 });
 
-test("popup completion automatically updates the navbar and shows sign-in progress", async ({ page }) => {
-  let signedIn = false;
-  const user = { id: "popup-user", email: "popup@example.com", displayName: "Popup User", avatarUrl: null };
+test("redirect callback stores a JWT and authenticates the navbar", async ({ page }) => {
+  const token = "e2e.jwt.token";
+  const user = { id: "redirect-user", email: "redirect@example.com", displayName: "Redirect User", avatarUrl: null };
+  const bearerRequests = [];
 
-  await page.route("**/api/auth/me", (route) => route.fulfill({ json: { user: signedIn ? user : null } }));
-  await page.route("**/api/access", (route) => route.fulfill({
-    json: signedIn
-      ? { authenticated: true, allowedModes: ["regular", "auditable"], tools: { internet: true }, quota: null }
-      : { authenticated: false, allowedModes: ["regular"], tools: { internet: false }, quota: { limit: 50, used: 0, remaining: 50 } },
-  }));
-  await page.route("**/api/user/context", (route) => route.fulfill({ json: { regular: "", auditable: "" } }));
-  await page.route(/\/api\/conversations\?.*/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
-  await page.context().route("**/api/auth/google", (route) => {
-    signedIn = true;
+  await page.route("**/api/auth/me", (route) => {
+    const signedIn = route.request().headers().authorization === `Bearer ${token}`;
+    if (signedIn) bearerRequests.push("me");
+    return route.fulfill({ json: { user: signedIn ? user : null } });
+  });
+  await page.route("**/api/access", (route) => {
+    const signedIn = route.request().headers().authorization === `Bearer ${token}`;
+    if (signedIn) bearerRequests.push("access");
     return route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><title>Google sign-in</title><p>Completing sign-in...</p><script>
-        setTimeout(() => {
-          localStorage.setItem("ai-council:auth:event:v1", JSON.stringify({ type: "ai-council:auth", ok: true, nonce: Date.now() }));
-          window.close();
-        }, 500);
-      </script>`,
+      json: signedIn
+        ? { authenticated: true, allowedModes: ["regular", "auditable"], tools: { internet: true }, quota: null }
+        : {
+            authenticated: false,
+            allowedModes: ["regular"],
+            tools: { internet: false },
+            quota: { limit: 50, used: 0, remaining: 50 },
+          },
     });
   });
+  await page.route("**/api/user/context", (route) => route.fulfill({ json: { regular: "", auditable: "" } }));
+  await page.route(/\/api\/conversations\?.*/, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await page.route("**/api/auth/google", (route) => route.fulfill({
+    status: 302,
+    headers: { Location: `http://localhost:5173/auth/callback#access_token=${token}` },
+  }));
   await page.goto("/");
 
-  const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByLabel("Signing in")).toBeVisible();
-  const popup = await popupPromise;
 
-  await expect(page.getByRole("button", { name: "Open account menu for Popup User" })).toBeVisible();
-  await expect(page.getByLabel("Signing in")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open account menu for Redirect User" })).toBeVisible();
+  await expect(page).toHaveURL(/\/regular\/?$/);
+  await expect.poll(() => [...new Set(bearerRequests)].sort()).toEqual(["access", "me"]);
+  await expect(page.evaluate(() => localStorage.getItem("ai-council:access-token:v1"))).resolves.toBe(token);
   await expect(page.getByRole("button", { name: "Log in" })).toHaveCount(0);
-  await popup.close();
 });
 
 test("guest can create a regular free debate with the atomic first-send flow", async ({ page }) => {
@@ -177,7 +181,7 @@ test("guest can create a regular free debate with the atomic first-send flow", a
   expect(startRequests[0]).toMatchObject({
     mode: "regular",
     question: "Hi",
-    models: ["openai/gpt-5", "anthropic/claude-sonnet-5"],
+    models: ["openai/gpt-4.1", "anthropic/claude-haiku-4.5"],
     tools: { internet: false },
   });
   await expect(page.getByText("43/50 free hits left")).toBeVisible();
@@ -856,7 +860,6 @@ test("signed-in auditable history loads on direct /auditable visit and reload", 
 });
 
 test("guests cannot open /auditable and are sent back to regular", async ({ page }) => {
-  await stubLoginPopup(page);
   await page.goto("/auditable");
 
   await expect(page).toHaveURL(/\/regular$/);
@@ -910,12 +913,6 @@ test("signed-in mobile history opens as a drawer and deletes with confirmation",
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Chat history" })).toHaveCount(0);
 });
-
-async function stubLoginPopup(page) {
-  await page.addInitScript(() => {
-    window.open = () => ({ closed: false });
-  });
-}
 
 async function mockSignedInApis(page, starts, deletes = [], logouts = [], compactions = []) {
   const user = { id: "user-1", email: "user@example.com", displayName: "Demo User", avatarUrl: null };

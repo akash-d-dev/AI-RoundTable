@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
+import { jwtVerify, SignJWT } from "jose";
 import { config as runtimeConfig } from "../config.js";
 
 const OAUTH_STATE_COOKIE = "ai_council_oauth_state";
-const SESSION_COOKIE = "ai_council_session";
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+const JWT_ALGORITHM = "HS256";
 
 export class AuthError extends Error {
   constructor(message, { statusCode = 400, code = "AUTH_FAILED" } = {}) {
@@ -66,23 +67,12 @@ function setCookie(reply, value) {
   reply.header("Set-Cookie", current ? [...(Array.isArray(current) ? current : [current]), value] : value);
 }
 
-function popupPage({ ok, origin, message, user }) {
-  const event = JSON.stringify({
-    type: "ai-council:auth",
-    ok,
-    ...(message ? { message } : {}),
-    ...(user ? { user } : {}),
-  }).replaceAll("<", "\\u003c");
-  const targetOrigin = JSON.stringify(origin).replaceAll("<", "\\u003c");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${ok ? "Signed in" : "Sign in failed"}</title></head><body><script>const event=${event};console.info("[auth-popup] callback",{ok:event.ok,openerPresent:Boolean(window.opener)});window.opener?.postMessage(event,${targetOrigin});const channel="BroadcastChannel"in window?new BroadcastChannel("ai-council:auth:v1"):null;channel?.postMessage(event);try{localStorage.setItem("ai-council:auth:event:v1",JSON.stringify({type:event.type,ok:event.ok,message:event.message,nonce:Date.now()}))}catch{}setTimeout(()=>{channel?.close();window.close()},250);</script><p>${ok ? "Signed in. You can close this window." : "Sign in failed. You can close this window."}</p></body></html>`;
-}
-
 /**
  * Repository contract (implemented by the authenticated Prisma store):
  * - upsertGoogleUser({ googleSubject, email, displayName, avatarUrl }) => User
  * - createAuthSession({ userId, tokenDigest, expiresAt }) => AuthSession
- * - findAuthSessionByTokenDigest(tokenDigest) => { id, expiresAt, user } | null
- * - deleteAuthSessionByTokenDigest(tokenDigest) => void
+ * - findAuthSessionById(id) => { id, userId, expiresAt, user } | null
+ * - deleteAuthSessionById(id) => void
  */
 export class AuthService {
   constructor({ repository = null, settings = runtimeConfig, fetchImpl = globalThis.fetch, now = () => new Date() } = {}) {
@@ -104,7 +94,7 @@ export class AuthService {
     );
   }
 
-  get popupOrigin() {
+  get appOrigin() {
     try {
       return new URL(this.settings.appOrigin).origin;
     } catch {
@@ -116,12 +106,34 @@ export class AuthService {
     const production = this.settings.env === "production";
     return {
       secure: production,
-      sameSite: production ? "None" : "Lax",
+      sameSite: "Lax",
     };
   }
 
   sessionDigest(token) {
     return crypto.createHmac("sha256", this.settings.sessionSecret).update(token).digest("hex");
+  }
+
+  get signingKey() {
+    return new TextEncoder().encode(this.settings.sessionSecret);
+  }
+
+  callbackUrl({ accessToken, error } = {}) {
+    const url = new URL("/auth/callback", this.appOrigin);
+    const fragment = new URLSearchParams();
+    if (accessToken) fragment.set("access_token", accessToken);
+    if (error) fragment.set("error", error);
+    url.hash = fragment.toString();
+    return url.toString();
+  }
+
+  async issueAccessToken({ userId, sessionId, expiresAt }) {
+    return new SignJWT({ sid: sessionId })
+      .setProtectedHeader({ alg: JWT_ALGORITHM, typ: "JWT" })
+      .setSubject(userId)
+      .setIssuedAt()
+      .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
+      .sign(this.signingKey);
   }
 
   createAuthorizationUrl(state) {
@@ -216,58 +228,59 @@ export class AuthService {
       displayName: typeof profile.name === "string" ? profile.name : profile.email,
       avatarUrl: typeof profile.picture === "string" ? profile.picture : null,
     });
-    const token = crypto.randomBytes(32).toString("base64url");
+    const sessionId = crypto.randomUUID();
     const expiresAt = new Date(this.now().getTime() + this.settings.authSessionDays * 24 * 60 * 60 * 1000);
     await this.repository.createAuthSession({
+      id: sessionId,
       userId: user.id,
-      tokenDigest: this.sessionDigest(token),
+      tokenDigest: this.sessionDigest(sessionId),
       expiresAt,
     });
-
-    setCookie(
-      reply,
-      cookieHeader(SESSION_COOKIE, token, {
-        maxAge: this.settings.authSessionDays * 24 * 60 * 60,
-        expires: expiresAt,
-        ...this.cookieOptions,
-      }),
-    );
-    return normalizeUser(user);
+    const accessToken = await this.issueAccessToken({ userId: user.id, sessionId, expiresAt });
+    return { user: normalizeUser(user), accessToken };
   }
 
   async resolveRequestAuth(request) {
     if (!this.isConfigured) return null;
-    const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
+    const token = this.requestAccessToken(request);
     if (!token) return null;
 
-    const session = await this.repository.findAuthSessionByTokenDigest(this.sessionDigest(token));
-    if (!session || new Date(session.expiresAt) <= this.now()) return null;
-    return normalizeUser(session.user);
-  }
-
-  async logout(request, reply) {
-    const token = parseCookies(request.headers.cookie)[SESSION_COOKIE];
-    if (this.isConfigured && token) {
-      await this.repository.deleteAuthSessionByTokenDigest(this.sessionDigest(token));
+    try {
+      const { payload } = await jwtVerify(token, this.signingKey, { algorithms: [JWT_ALGORITHM] });
+      if (typeof payload.sub !== "string" || typeof payload.sid !== "string") return null;
+      const session = await this.repository.findAuthSessionById(payload.sid);
+      if (
+        !session ||
+        session.id !== payload.sid ||
+        session.userId !== payload.sub ||
+        session.user?.id !== payload.sub ||
+        new Date(session.expiresAt) <= this.now()
+      ) {
+        return null;
+      }
+      return normalizeUser(session.user);
+    } catch {
+      return null;
     }
-    setCookie(
-      reply,
-      cookieHeader(SESSION_COOKIE, "", {
-        maxAge: 0,
-        expires: new Date(0),
-        ...this.cookieOptions,
-      }),
-    );
   }
-}
 
-export function authPopupResponse(reply, { ok, authService, message, user }) {
-  return reply
-    .header("Cache-Control", "no-store")
-    // The callback is a deliberately tiny, same-origin popup document. It needs
-    // an inline script solely to notify and close its opener; the main app keeps
-    // Helmet's stricter CSP.
-    .header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'")
-    .type("text/html; charset=utf-8")
-    .send(popupPage({ ok, origin: authService.popupOrigin, message, user }));
+  requestAccessToken(request) {
+    const authorization = request.headers.authorization ?? "";
+    const match = authorization.match(/^Bearer\s+(.+)$/i);
+    if (match) return match[1].trim();
+    const isEventStream = request.method === "GET" && request.routeOptions?.url === "/api/discussions/:id/events";
+    return isEventStream && typeof request.query?.access_token === "string" ? request.query.access_token : "";
+  }
+
+  async logout(request) {
+    if (!this.isConfigured) return;
+    const token = this.requestAccessToken(request);
+    if (!token) return;
+    try {
+      const { payload } = await jwtVerify(token, this.signingKey, { algorithms: [JWT_ALGORITHM] });
+      if (typeof payload.sid === "string") await this.repository.deleteAuthSessionById(payload.sid);
+    } catch {
+      // Invalid and expired tokens are already logged out from the client's perspective.
+    }
+  }
 }

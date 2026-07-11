@@ -1,4 +1,4 @@
-import { AuthError, authPopupResponse } from "../services/auth.js";
+import { AuthError } from "../services/auth.js";
 
 function currentAuth(request) {
   return request.auth ?? null;
@@ -17,36 +17,34 @@ export async function authRoutes(app, { authService }) {
     } catch (error) {
       if (!(error instanceof AuthError)) throw error;
       request.log.warn({ code: error.code }, "auth: could not start Google login");
-      return authPopupResponse(reply, { ok: false, authService, message: error.message });
+      return reply.redirect(authService.callbackUrl({ error: error.message }));
     }
   });
 
   app.get("/auth/google/callback", async (request, reply) => {
     try {
-      const user = await authService.complete({
+      const { user, accessToken } = await authService.complete({
         code: request.query?.code,
         state: request.query?.state,
         request,
         reply,
       });
-      request.log.info({ userId: user.id, email: user.email }, "auth: Google callback succeeded, session cookie set");
-      return authPopupResponse(reply, { ok: true, authService, user });
+      request.log.info({ userId: user.id, email: user.email }, "auth: Google callback succeeded, access token issued");
+      return reply.header("Cache-Control", "no-store").redirect(authService.callbackUrl({ accessToken }));
     } catch (error) {
       if (error instanceof AuthError) {
         request.log.warn({ code: error.code }, "auth: Google callback rejected");
       } else {
         request.log.error(error);
       }
-      return authPopupResponse(reply, {
-        ok: false,
-        authService,
-        message: error instanceof AuthError ? error.message : "Google sign-in could not be completed.",
-      });
+      return reply.header("Cache-Control", "no-store").redirect(authService.callbackUrl({
+        error: error instanceof AuthError ? error.message : "Google sign-in could not be completed.",
+      }));
     }
   });
 
   app.post("/auth/logout", async (request, reply) => {
-    await authService.logout(request, reply);
+    await authService.logout(request);
     return { ok: true };
   });
 }

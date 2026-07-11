@@ -5,6 +5,8 @@ import {
   getAccess,
   getSharedConversation,
   listConversations,
+  logout,
+  openDiscussionEvents,
   refreshConversationShare,
   renameConversation,
   revokeConversationShare,
@@ -42,7 +44,6 @@ describe("frontend API client", () => {
     await listConversations({ mode: "regular", cursor: "cursor-1", limit: 20 });
 
     expect(fetch).toHaveBeenCalledWith(`${API_BASE}/api/conversations?mode=regular&cursor=cursor-1&limit=20`, {
-      credentials: "include",
     });
   });
 
@@ -55,7 +56,6 @@ describe("frontend API client", () => {
 
     expect(fetch).toHaveBeenCalledWith(`${API_BASE}/api/conversations/start`, expect.objectContaining({
       method: "POST",
-      credentials: "include",
       body: JSON.stringify(payload),
     }));
   });
@@ -70,7 +70,6 @@ describe("frontend API client", () => {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: "Roadmap" }),
-      credentials: "include",
     });
   });
 
@@ -83,10 +82,46 @@ describe("frontend API client", () => {
     await revokeConversationShare("chat-1");
     await getSharedConversation("share_token");
 
-    expect(fetch).toHaveBeenNthCalledWith(1, `${API_BASE}/api/conversations/chat-1/share`, { method: "POST", credentials: "include" });
-    expect(fetch).toHaveBeenNthCalledWith(2, `${API_BASE}/api/conversations/chat-1/share`, { method: "PUT", credentials: "include" });
-    expect(fetch).toHaveBeenNthCalledWith(3, `${API_BASE}/api/conversations/chat-1/share`, { method: "DELETE", credentials: "include" });
-    expect(fetch).toHaveBeenNthCalledWith(4, `${API_BASE}/api/shared-conversations/share_token`, { credentials: "include" });
+    expect(fetch).toHaveBeenNthCalledWith(1, `${API_BASE}/api/conversations/chat-1/share`, { method: "POST" });
+    expect(fetch).toHaveBeenNthCalledWith(2, `${API_BASE}/api/conversations/chat-1/share`, { method: "PUT" });
+    expect(fetch).toHaveBeenNthCalledWith(3, `${API_BASE}/api/conversations/chat-1/share`, { method: "DELETE" });
+    expect(fetch).toHaveBeenNthCalledWith(4, `${API_BASE}/api/shared-conversations/share_token`, {});
+  });
+
+  it("attaches the stored Bearer token without overwriting request headers", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ authenticated: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("localStorage", {
+      getItem: () => "signed.jwt.token",
+      removeItem: vi.fn(),
+    });
+
+    await renameConversation("chat-1", "Roadmap");
+
+    const options = fetch.mock.calls[0][1];
+    expect(options.headers).toBeInstanceOf(Headers);
+    expect(options.headers.get("Authorization")).toBe("Bearer signed.jwt.token");
+    expect(options.headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("passes the token to EventSource and clears it after logout", async () => {
+    const removeItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => "signed.jwt.token", removeItem });
+    const eventSource = vi.fn(function EventSource(url) {
+      this.url = url;
+      this.addEventListener = vi.fn();
+      this.close = vi.fn();
+    });
+    vi.stubGlobal("EventSource", eventSource);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 })));
+
+    const close = openDiscussionEvents("discussion-1", {});
+    expect(eventSource).toHaveBeenCalledWith(
+      `${API_BASE}/api/discussions/discussion-1/events?access_token=signed.jwt.token`,
+    );
+    close();
+    await logout();
+    expect(removeItem).toHaveBeenCalledWith("ai-council:access-token:v1");
   });
 
   it("exposes ApiError as an Error subtype", () => {
