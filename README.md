@@ -142,10 +142,21 @@ Guests see a lock on the tab and stay on Regular.
 | Saved chats | Session memory only | PostgreSQL |
 | Compaction | Login gate | Yes |
 | Share links | No | Yes |
-| Mesh hits | Lifetime IP-based quota | No guest quota |
+| Mesh hits | Lifetime IP-based quota | Unlimited for now |
 
 Google OAuth is optional.
 Without it, the app stays guest-only and still runs Regular debates.
+
+### Free-user Mesh quota (IP-based)
+
+Guests get a hard lifetime allowance of logical Mesh hits (default **50**), not an open free ride.
+
+- Identity is a one-way HMAC of the client IP, not a cookie you can clear.
+- Each council run costs `models + (models × rounds) + 1 organizer`.
+- UI shows remaining free hits.
+- When the quota is exhausted, further guest runs return `GUEST_MESH_QUOTA_EXCEEDED` and prompt login.
+- Signed-in users bypass this guest limit.
+- Config and IP source details live in [`setup.md`](setup.md).
 
 ---
 
