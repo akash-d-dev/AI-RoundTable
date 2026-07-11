@@ -18,6 +18,7 @@ export function buildRoundZeroMessages({ question, context, alias, participantCo
         "Give an independent position before seeing other models.",
         "You must provide a substantive opening position; skipping this opening turn is not allowed.",
         "Preserve uncertainty. Do not overstate consensus. Label assumptions.",
+        "Test any factual premise that materially affects the answer instead of automatically accepting it.",
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only the current question and directly relevant background memory.",
         "Return JSON only. No markdown.",
       ].join("\n"),
@@ -54,7 +55,10 @@ export function buildCritiqueMessages({
         ...backgroundMemoryInstructions(),
         ...adaptiveDepthInstructions({ structured: true }),
         "You are reading peer turns. Challenge weak reasoning and preserve useful dissent.",
+        "Answer questions addressed to you. Challenge specific claims using their claim IDs or turn IDs. Ask focused questions only when an answer could change the conclusion.",
+        "Acknowledge material agreements. Do not repeat an unchanged position; use the structured fields to record only meaningful deltas.",
         "If your view changes, explain exactly which peer turn or claim caused it.",
+        "Test shared factual premises, especially when agreement may come from copying the same unsupported assumption.",
         refrainInstruction(),
         internetEnabled ? internetToolInstruction() : "Do not invent external facts. Use only the current question, directly relevant background memory, and peer turns.",
         "Unless refraining, return JSON only. No markdown.",
@@ -162,7 +166,11 @@ export function isRegularRefrainResponse(content) {
 }
 
 function refrainInstruction() {
-  return `If you have no useful contribution this round, reply with exactly ${REFRAIN_TOKEN} and nothing else. This is temporary; reconsider speaking in every later round.`;
+  return [
+    `Refrain only when no useful disagreement, unanswered question, new evidence, refinement, or correction remains. Reply with exactly ${REFRAIN_TOKEN} and nothing else.`,
+    "If every model refrains in the same round, the council ends immediately.",
+    "If any model speaks, your refrain skips only this turn. Reconsider speaking in every later round.",
+  ].join("\n");
 }
 
 function regularRefrainInstruction() {
@@ -179,7 +187,7 @@ function formatRegularTurn(turn) {
 }
 
 function internetToolInstruction() {
-  return "Use Internet search only when current or externally verifiable facts materially affect the debate. Use only relevant results, treat them as evidence rather than truth, and include source URLs for claims that rely on them.";
+  return "Use Internet search when current or externally verifiable facts materially affect the debate. Verify central factual premises before building on them. Use only relevant results, treat them as evidence rather than truth, and include source URLs in claims that rely on them.";
 }
 
 function publicTurn(turn) {
@@ -194,6 +202,12 @@ function publicTurn(turn) {
     uncertainties: turn.payload?.uncertainties ?? [],
     risks: turn.payload?.risks ?? [],
     openQuestions: turn.payload?.openQuestions ?? [],
+    challengedClaimIds: turn.payload?.challengedClaimIds ?? [],
+    strongestDisagreement: turn.payload?.strongestDisagreement ?? "",
+    retainedDissent: turn.payload?.retainedDissent ?? "",
+    newInsight: turn.payload?.newInsight ?? "",
+    changedPosition: Boolean(turn.payload?.changedPosition),
+    changeReason: turn.payload?.changeReason ?? "",
   };
 }
 

@@ -22,7 +22,9 @@ export function TurnCard({ turn }) {
       </div>
 
       {turn.error ? (
-        <p className="mt-4 rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-700">{turn.error}</p>
+        <p className="mt-4 rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-700" role="alert">
+          An error occurred while generating this model response.
+        </p>
       ) : refrained ? (
         <p className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm italic text-slate-500">Refrained from speaking this round.</p>
       ) : (

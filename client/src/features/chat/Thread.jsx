@@ -17,7 +17,7 @@ const EMPTY_STATE = {
   },
 };
 
-export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, collapseState, onToggleRound, isLoading = false }) {
+export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, collapseState, onToggleRound, isLoading = false, autoScroll = true }) {
   const bottomRef = useRef(null);
   const exchanges = conversation?.exchanges ?? [];
   const liveSize = Object.values(liveTurns).reduce(
@@ -27,8 +27,9 @@ export function Thread({ conversation, mode, liveTurns = {}, liveBriefs = {}, co
   const itemCount = exchanges.reduce((count, exchange) => count + exchange.turns.length + Number(Boolean(exchange.brief)), 0) + liveSize;
 
   useEffect(() => {
+    if (!autoScroll) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [itemCount, exchanges.length]);
+  }, [autoScroll, itemCount, exchanges.length]);
 
   if (isLoading) {
     return (
@@ -125,6 +126,7 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, collapsedRounds,
           <SummaryBlock
             brief={brief ?? { status: liveBrief.status, payload: emptyBriefPayload(liveBrief.content) }}
             mode={mode}
+            turns={visibleTurns}
           />
         </section>
       ) : null}

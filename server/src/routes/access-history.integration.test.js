@@ -297,7 +297,7 @@ describe("access, guest quota, and saved conversation routes", () => {
       });
 
       expect(response.statusCode).toBe(500);
-      expect(response.json()).toMatchObject({ error: "forced pre-scheduling failure" });
+      expect(response.json()).toMatchObject({ error: "An error occurred while processing the request." });
       expect(harness.guestStore.conversations.size).toBe(0);
       expect(harness.guestStore.discussions.size).toBe(0);
 

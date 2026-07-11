@@ -32,8 +32,9 @@ describe("organizer prompts", () => {
     expect(regular[1].content).not.toContain("backend engineer");
     expect(regular[1].content.indexOf("council_question")).toBeLessThan(regular[1].content.indexOf("debate_transcript"));
     expect(regular[1].content).toContain("Produce a faithful final council synthesis");
+    expect(auditable[0].content).toContain("council turns are the only source of truth");
     const auditableInput = JSON.parse(auditable[1].content);
-    expect(auditableInput.backgroundMemory).toContain("backend engineer");
+    expect(auditableInput).not.toHaveProperty("backgroundMemory");
     expect(auditableInput).not.toHaveProperty("context");
     expect(auditableInput.question).toBe("Choose.");
   });
@@ -62,12 +63,37 @@ describe("validateBriefSources", () => {
     expect(result.invalidItems).toHaveLength(1);
     expect(result.invalidItems[0].title).toBe("Invalid");
   });
+
+  it("resolves claim IDs and provider-shortened claim IDs back to source turns", () => {
+    const brief = {
+      outcome: "Summary",
+      agreements: [{
+        title: "Shared conclusion",
+        text: "Policy timing mattered.",
+        sourceTurnIds: ["mistral_large_r3_claim1", "openai_gpt_4_1_mini_r3_claim1"],
+      }],
+      disagreements: [],
+      tradeOffs: [],
+      assumptions: [],
+      unresolvedQuestions: [],
+      opinionChanges: [],
+      invalidItems: [],
+    };
+    const turns = [
+      { id: "turn-mistral", payload: { claims: [{ id: "mistral_mistral_large_r3_claim1" }] } },
+      { id: "turn-openai", payload: { claims: [{ id: "openai_gpt_4_1_mini_r3_claim1" }] } },
+    ];
+
+    const result = validateBriefSources(brief, turns);
+
+    expect(result.agreements[0].sourceTurnIds).toEqual(["turn-mistral", "turn-openai"]);
+    expect(result.invalidItems).toEqual([]);
+  });
 });
 
 describe("fallbackBriefFromTurns", () => {
-  it("keeps latest visible model positions and source-linked audit details", () => {
+  it("keeps internal errors private and preserves source-linked audit details", () => {
     const brief = fallbackBriefFromTurns({
-      error: "Organizer unavailable",
       turns: [
         {
           id: "turn-a",
@@ -85,14 +111,22 @@ describe("fallbackBriefFromTurns", () => {
           payload: { position: "Latest view", assumptions: ["Current assumption"], openQuestions: ["What is the budget?"], newInsight: "Consider timing." },
           content: "Latest view",
         },
+        {
+          id: "turn-c",
+          model: "openai/gpt-4o-mini",
+          round: 2,
+          createdAt: "2026-01-01T00:02:00.000Z",
+          payload: { position: "Same view", assumptions: ["Current assumption"] },
+          content: "Same view",
+        },
       ],
     });
 
-    expect(brief.outcome).toContain("GPT 4o Mini: Latest view");
-    expect(brief.outcome).not.toContain("openai/gpt-4o-mini");
+    expect(brief.outcome).toBe("An error occurred while generating the auditable summary. Completed model responses remain available above.");
+    expect(brief.generationStatus).toBe("fallback");
     expect(brief.assumptions).toEqual([
       { title: "Assumption from GPT 4o Mini", text: "Old assumption", sourceTurnIds: ["turn-a"] },
-      { title: "Assumption from GPT 4o Mini", text: "Current assumption", sourceTurnIds: ["turn-b"] },
+      { title: "Assumption from GPT 4o Mini", text: "Current assumption", sourceTurnIds: ["turn-b", "turn-c"] },
     ]);
     expect(brief.unresolvedQuestions).toEqual([{ title: "Open question from GPT 4o Mini", text: "What is the budget?", sourceTurnIds: ["turn-b"] }]);
   });
@@ -171,5 +205,25 @@ describe("OrganizerService auditable mode", () => {
     const organizer = new OrganizerService({ completeJson }, toolCallingService);
 
     await expect(organizer.createBrief({ discussion, turns })).resolves.toMatchObject({ outcome: "Choose A." });
+  });
+
+  it("drops organizer items with empty citations without discarding the whole brief", async () => {
+    const organizer = new OrganizerService({
+      completeJson: async () => JSON.stringify({
+        outcome: "Choose A.",
+        agreements: [{ title: "Choice", text: "A wins.", sourceTurnIds: ["turn-a"] }],
+        disagreements: [],
+        tradeOffs: [],
+        assumptions: [],
+        unresolvedQuestions: [{ title: "Missing", text: "Unsupported question", sourceTurnIds: [] }],
+        opinionChanges: [],
+      }),
+    });
+
+    await expect(organizer.createBrief({ discussion, turns })).resolves.toMatchObject({
+      outcome: "Choose A.",
+      agreements: [{ sourceTurnIds: ["turn-a"] }],
+      unresolvedQuestions: [],
+    });
   });
 });

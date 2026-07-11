@@ -47,7 +47,12 @@ export function ModelBubble({ turn, mode }) {
     claims.length ||
     payload.assumptions?.length ||
     payload.uncertainties?.length ||
+    payload.risks?.length ||
+    payload.openQuestions?.length ||
+    payload.challengedClaimIds?.length ||
     payload.strongestDisagreement ||
+    payload.retainedDissent ||
+    payload.newInsight ||
     payload.changedPosition;
 
   if (refrained && mode === "regular") {
@@ -79,7 +84,9 @@ export function ModelBubble({ turn, mode }) {
       </div>
 
       {turn.error ? (
-        <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">{turn.error}</p>
+        <p className="rounded-xl bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
+          An error occurred while generating this model response.
+        </p>
       ) : refrained ? (
         <p className="rounded-xl bg-subtle px-3 py-2 text-sm italic text-tertiary">Refrained from speaking this round.</p>
       ) : isStreaming && mode === "auditable" ? (
@@ -95,10 +102,23 @@ export function ModelBubble({ turn, mode }) {
           <summary className="cursor-pointer font-bold text-secondary">Details</summary>
           <DetailList label="Claims" items={claims.map((claim) => `${claim.confidence}: ${claim.text}`)} />
           <DetailList label="Assumptions" items={payload.assumptions ?? []} />
-          <DetailList label="Uncertainty" items={payload.uncertainties ?? []} />
+          <DetailList label="Uncertainties" items={payload.uncertainties ?? []} />
+          <DetailList label="Risks" items={payload.risks ?? []} />
+          <DetailList label="Open questions" items={payload.openQuestions ?? []} />
+          <DetailList label="Challenged claims" items={payload.challengedClaimIds ?? []} />
           {payload.strongestDisagreement ? (
             <p className="mt-2">
               <span className="font-bold">Disagreement:</span> {payload.strongestDisagreement}
+            </p>
+          ) : null}
+          {payload.retainedDissent ? (
+            <p className="mt-2">
+              <span className="font-bold">Retained dissent:</span> {payload.retainedDissent}
+            </p>
+          ) : null}
+          {payload.newInsight ? (
+            <p className="mt-2">
+              <span className="font-bold">New insight:</span> {payload.newInsight}
             </p>
           ) : null}
           {payload.changedPosition ? (

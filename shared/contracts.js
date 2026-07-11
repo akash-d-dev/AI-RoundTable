@@ -76,9 +76,9 @@ export const CURATED_MODELS = [
 ];
 
 export const SUMMARIZER_MODEL = {
-  id: "openai/gpt-4o-mini",
-  label: "GPT 4o Mini",
-  provider: "OpenAI",
+  id: "anthropic/claude-haiku-4.5",
+  label: "Claude Haiku 4.5",
+  provider: "Anthropic",
   roleHint: "Final debate summarizer",
 };
 
@@ -185,6 +185,7 @@ export const briefItemSchema = z.object({
 
 export const briefSchema = z.object({
   outcome: z.string().default(""),
+  generationStatus: z.enum(["complete", "fallback"]).default("complete"),
   agreements: z.array(briefItemSchema).default([]),
   disagreements: z.array(briefItemSchema).default([]),
   tradeOffs: z.array(briefItemSchema).default([]),

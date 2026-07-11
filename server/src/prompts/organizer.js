@@ -1,18 +1,21 @@
 import { shortModelName } from "../../../shared/model-labels.js";
-import { adaptiveDepthInstructions, backgroundMemoryInstructions, formatBackgroundMemory } from "./principles.js";
+import { adaptiveDepthInstructions } from "./principles.js";
 
-export function buildOrganizerMessages({ question, context, turns, internetEnabled = false }) {
+export function buildOrganizerMessages({ question, turns, internetEnabled = false }) {
   return [
     {
       role: "system",
       content: [
         "You are the neutral organizer and the only agent that addresses the user directly.",
-        ...backgroundMemoryInstructions(),
         ...adaptiveDepthInstructions({ structured: true }),
+        "The supplied council turns are the only source of truth. Do not use background knowledge or infer missing support.",
         "Do not add new ideas, facts, recommendations, or personal opinions.",
         "Only organize claims already present in the discussion.",
         "Answer the user's question through synthesis. Do not narrate rounds or list every model position unless a disagreement matters to the conclusion.",
         "Every item must cite sourceTurnIds from the provided turns.",
+        "sourceTurnIds must contain top-level turnId values only. Claim IDs are not turn IDs and are forbidden in sourceTurnIds.",
+        "Never emit an item with an empty sourceTurnIds array. If no supplied turn directly supports an item, omit it.",
+        "Use only exact turnId values from the supplied turns. Do not invent, shorten, or transform IDs.",
         "If support is weak, put it in unresolvedQuestions or assumptions.",
         "Include all material decision evidence, but keep irrelevant sections empty.",
         ...(internetEnabled ? ["Internet search is available only to verify transcript claims. Do not add new claims beyond the supplied turns."] : []),
@@ -22,7 +25,6 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
     {
       role: "user",
       content: JSON.stringify({
-        backgroundMemory: context,
         turns: turns.map((turn) => ({
           turnId: turn.id,
           model: shortModelName(turn.model),
@@ -34,7 +36,7 @@ export function buildOrganizerMessages({ question, context, turns, internetEnabl
         })),
         task: "Create a user-facing auditable decision brief from existing turns only.",
         requiredShape: {
-          outcome: "Direct answer to the user's question first, followed only by the reasoning needed for this question.",
+          outcome: "Council conclusion first. State what the participants established, not a new independent answer.",
           agreements: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
           disagreements: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],
           tradeOffs: [{ title: "", text: "", sourceTurnIds: ["turn-id"] }],

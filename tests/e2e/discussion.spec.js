@@ -17,7 +17,7 @@ test("guest starts in Regular with Auditable and Internet locked", async ({ page
   await expect(page.getByRole("button", { name: "Remove Grok 4.1 Fast Non-Reasoning" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove Claude 3 Haiku" })).toHaveCount(0);
   await expect(page.getByText("Summarizer", { exact: true })).toBeVisible();
-  await expect(page.getByText("GPT 4o Mini", { exact: true })).toBeVisible();
+  await expect(page.getByText("Claude Haiku 4.5", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Gemini 2.5 Flash" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
   await expect(page.getByText("Mesh hits: 7")).toBeVisible();
@@ -41,7 +41,7 @@ test("Compare diagnostic startup is clearly labeled and keeps Internet tools ava
         { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini", provider: "OpenAI" },
         { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning", provider: "xAI" },
       ],
-      summarizer: { id: "openai/gpt-4o-mini", label: "GPT 4o Mini", provider: "OpenAI" },
+      summarizer: { id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5", provider: "Anthropic" },
     },
   }));
   await page.goto("/");
@@ -430,7 +430,7 @@ test("Auditable streaming shows progress without exposing partial JSON", async (
   await expect(page.getByText("hidden partial", { exact: false })).toHaveCount(0);
 });
 
-test("Auditable chat keeps a fallback summary visible after organizer failure", async ({ page }) => {
+test("Auditable chat hides provider and organizer diagnostics behind safe errors", async ({ page }) => {
   await mockSignedInApis(page, []);
   const fallbackConversation = {
     conversation: { id: "audit-fallback", mode: "auditable", baseContext: "", memory: "" },
@@ -453,6 +453,17 @@ test("Auditable chat keeps a fallback summary visible after organizer failure", 
         content: JSON.stringify({ position: "Choose the mountain route." }),
         payload: { position: "Choose the mountain route.", assumptions: ["Weather stays stable"] },
         createdAt: "2026-07-10T10:00:00.000Z",
+      }, {
+        id: "turn-failed",
+        model: "mistral/mistral-large-3-675b-instruct",
+        alias: "Mistral Large 3",
+        round: 1,
+        phase: "critique",
+        status: "failed",
+        content: "",
+        payload: {},
+        error: '[{"code":"invalid_type","path":["strongestDisagreement"]}]',
+        createdAt: "2026-07-10T10:01:00.000Z",
       }],
       brief: {
         status: "completed",
@@ -473,11 +484,72 @@ test("Auditable chat keeps a fallback summary visible after organizer failure", 
 
   await page.goto("/auditable/audit-fallback");
 
-  await expect(page.getByText("Auditable summary")).toBeVisible();
-  await expect(page.getByText("organizer could not generate", { exact: false })).toBeVisible();
+  await expect(page.getByText("Auditable summary", { exact: true })).toBeVisible();
+  await expect(page.getByText("partial summary", { exact: true })).toBeVisible();
+  await expect(page.getByText("An error occurred while generating the auditable summary.", { exact: false })).toBeVisible();
+  await expect(page.getByText("An error occurred while generating this model response.", { exact: true })).toBeVisible();
+  await expect(page.getByText("organizer could not generate", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("invalid_type", { exact: false })).toHaveCount(0);
   await expect(page.getByText("Assumptions (1)")).toBeVisible();
   await page.getByText("Assumptions (1)").click();
   await expect(page.getByRole("button", { name: "cite turn-fal" })).toBeVisible();
+});
+
+test("Auditable chat recovers legacy summary items that cite claim IDs", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  const conversation = {
+    conversation: { id: "audit-claim-citations", mode: "auditable", baseContext: "", memory: "" },
+    exchanges: [{
+      discussion: {
+        id: "audit-claim-citations-discussion",
+        question: "Why did the economies diverge?",
+        status: "completed",
+        rounds: 1,
+        models: ["openai/gpt-4.1-mini"],
+        tools: { internet: false },
+      },
+      turns: [{
+        id: "turn-economic-policy",
+        model: "openai/gpt-4.1-mini",
+        alias: "GPT 4.1 Mini",
+        round: 0,
+        phase: "independent",
+        status: "completed",
+        content: "Policy timing mattered.",
+        payload: {
+          position: "Policy timing mattered.",
+          claims: [{ id: "openai_gpt_4_1_mini_r0_claim1", text: "Reforms started earlier.", confidence: "high" }],
+        },
+        createdAt: "2026-07-11T10:00:00.000Z",
+      }],
+      brief: {
+        status: "completed",
+        payload: {
+          outcome: "The council found policy timing decisive.",
+          agreements: [],
+          disagreements: [],
+          tradeOffs: [],
+          assumptions: [],
+          unresolvedQuestions: [],
+          opinionChanges: [],
+          invalidItems: [{
+            title: "Policy timing",
+            text: "Earlier reforms created a durable lead.",
+            sourceTurnIds: ["openai_gpt_4_1_mini_r0_claim1"],
+          }],
+          generationStatus: "complete",
+        },
+      },
+    }],
+  };
+  await page.route("**/api/conversations/audit-claim-citations", (route) => route.fulfill({ json: conversation }));
+
+  await page.goto("/auditable/audit-claim-citations");
+
+  await expect(page.getByText("Recovered audit details (1)")).toBeVisible();
+  await page.getByText("Recovered audit details (1)").click();
+  await expect(page.getByText("Earlier reforms created a durable lead.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "cite turn-eco" })).toBeVisible();
 });
 
 test("round collapsing remains in memory for the Regular workspace", async ({ page }) => {
@@ -570,6 +642,29 @@ test("signed-in users get mode-filtered history and client-only New Chat", async
   await expect.poll(() => starts.length).toBe(1);
   expect(starts[0]).toMatchObject({ mode: "auditable", question: "Create a new saved audit chat" });
   await expect(page).toHaveURL(/\/auditable\/conversation-new$/);
+});
+
+test("signed-in auditable history loads on direct /auditable visit and reload", async ({ page }) => {
+  await mockSignedInApis(page, []);
+  await page.goto("/auditable");
+
+  await expect(page.getByRole("button", { name: "auditable", exact: true })).toHaveClass(/bg-strong/);
+  await expect(page.getByRole("button", { name: /^Auditable saved chat/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Regular saved chat/ })).toHaveCount(0);
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/auditable$/);
+  await expect(page.getByRole("button", { name: "auditable", exact: true })).toHaveClass(/bg-strong/);
+  await expect(page.getByRole("button", { name: /^Auditable saved chat/ })).toBeVisible();
+});
+
+test("guests cannot open /auditable and are sent back to regular", async ({ page }) => {
+  await stubLoginPopup(page);
+  await page.goto("/auditable");
+
+  await expect(page).toHaveURL(/\/regular$/);
+  await expect(page.getByRole("button", { name: "regular", exact: true })).toHaveClass(/bg-strong/);
+  await expect(page.getByRole("button", { name: "auditable", exact: true })).not.toHaveClass(/bg-strong/);
 });
 
 test("signed-in Internet access is mode-specific and resets after reload", async ({ page }) => {

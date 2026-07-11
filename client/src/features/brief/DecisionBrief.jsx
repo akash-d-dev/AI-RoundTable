@@ -10,6 +10,11 @@ const sections = [
 export function DecisionBrief({ brief }) {
   if (!brief?.payload) return null;
   const payload = brief.payload;
+  const legacyFallback = payload.outcome?.startsWith("The organizer could not generate its normal brief:");
+  const isFallback = payload.generationStatus === "fallback" || legacyFallback;
+  const outcome = isFallback
+    ? "An error occurred while generating the auditable summary. Completed model responses remain available above."
+    : payload.outcome;
 
   return (
     <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-soft">
@@ -18,12 +23,12 @@ export function DecisionBrief({ brief }) {
           <p className="text-sm font-black uppercase tracking-[0.25em] text-mesh">Neutral organizer</p>
           <h2 className="mt-2 text-3xl font-black text-ink">Auditable decision brief</h2>
         </div>
-        <span className="rounded-full bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-700">
-          Source checked
+        <span className={`rounded-full px-4 py-2 text-sm font-bold ${isFallback ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
+          {isFallback ? "Partial summary" : "Turn-linked"}
         </span>
       </div>
 
-      <p className="mt-5 rounded-3xl bg-slate-50 p-5 text-lg leading-8 text-slate-800">{payload.outcome}</p>
+      <p className="mt-5 rounded-3xl bg-slate-50 p-5 text-lg leading-8 text-slate-800">{outcome}</p>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         {sections.map(([key, label]) => (

@@ -24,7 +24,7 @@ describe("discussion routes", () => {
       expect(payload.models.map((model) => model.id)).not.toContain("anthropic/claude-3-haiku");
       expect(payload.models.map((model) => model.id)).not.toContain("openai/gpt-4o-mini");
       expect(payload.models.map((model) => model.id)).not.toContain("google/gemini-2.5-flash");
-      expect(payload.summarizer).toMatchObject({ id: "openai/gpt-4o-mini", label: "GPT 4o Mini" });
+      expect(payload.summarizer).toMatchObject({ id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5" });
     } finally {
       await app.close();
     }

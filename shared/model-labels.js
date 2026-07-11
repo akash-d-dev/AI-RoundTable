@@ -3,6 +3,7 @@ import { CURATED_MODELS, SUMMARIZER_MODEL } from "./contracts.js";
 const KNOWN_LABELS = new Map([
   ...CURATED_MODELS,
   SUMMARIZER_MODEL,
+  { id: "openai/gpt-4o-mini", label: "GPT 4o Mini" },
   { id: "anthropic/claude-3-haiku", label: "Claude 3 Haiku" },
   { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash" },
 ].map((model) => [model.id, model.label]));

@@ -14,6 +14,7 @@ export class MemoryStore {
     this.turns = new Map();
     this.events = new Map();
     this.briefs = new Map();
+    this.conversationShares = new Map();
     this.guestMeshUsage = new Map();
     this.eventSeq = 1;
     this.emitter = new EventEmitter();
@@ -124,6 +125,49 @@ export class MemoryStore {
     return { conversation: withContextUsage(conversation, exchanges), exchanges };
   }
 
+  async getConversationShareByConversation(conversationId) {
+    return this.conversationShares.get(conversationId) ?? null;
+  }
+
+  async getActiveConversationShareByTokenDigest(tokenDigest) {
+    return [...this.conversationShares.values()].find(
+      (share) => share.tokenDigest === tokenDigest && !share.revokedAt,
+    ) ?? null;
+  }
+
+  async saveConversationShare(share) {
+    const now = new Date().toISOString();
+    const current = this.conversationShares.get(share.conversationId);
+    const next = {
+      ...share,
+      id: share.id ?? current?.id,
+      createdAt: current?.revokedAt ? now : current?.createdAt ?? now,
+      updatedAt: now,
+      revokedAt: null,
+    };
+    this.conversationShares.set(share.conversationId, next);
+    return next;
+  }
+
+  async updateConversationShareSnapshot(conversationId, snapshot) {
+    const current = this.conversationShares.get(conversationId);
+    if (!current || current.revokedAt) return null;
+    const next = { ...current, snapshot, updatedAt: new Date().toISOString() };
+    this.conversationShares.set(conversationId, next);
+    return next;
+  }
+
+  async revokeConversationShare(conversationId) {
+    const current = this.conversationShares.get(conversationId);
+    if (!current || current.revokedAt) return false;
+    this.conversationShares.set(conversationId, {
+      ...current,
+      revokedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  }
+
   async updateDiscussion(id, patch) {
     const current = this.discussions.get(id);
     if (!current) return null;
@@ -147,6 +191,7 @@ export class MemoryStore {
     const discussions = await this.listDiscussionsByConversation(id);
     await Promise.all(discussions.map((discussion) => this.deleteDiscussion(discussion.id)));
     this.conversations.delete(id);
+    this.conversationShares.delete(id);
   }
 
   async deleteConversationForUser(id, userId) {

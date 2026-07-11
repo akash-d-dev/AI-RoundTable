@@ -85,6 +85,20 @@ function toAuthSession(row) {
   };
 }
 
+function toConversationShare(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    tokenDigest: row.tokenDigest,
+    tokenCiphertext: row.tokenCiphertext,
+    snapshot: row.snapshot,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    revokedAt: toIso(row.revokedAt),
+  };
+}
+
 function toTurn(row) {
   return {
     id: row.id,
@@ -319,6 +333,53 @@ export class PrismaStore {
     const discussions = await this.listDiscussionsByConversation(conversationId);
     const exchanges = await Promise.all(discussions.map((discussion) => this.snapshot(discussion.id)));
     return { conversation: withContextUsage(conversation, exchanges), exchanges };
+  }
+
+  async getConversationShareByConversation(conversationId) {
+    return toConversationShare(await this.prisma.conversationShare.findUnique({ where: { conversationId } }));
+  }
+
+  async getActiveConversationShareByTokenDigest(tokenDigest) {
+    return toConversationShare(await this.prisma.conversationShare.findFirst({
+      where: { tokenDigest, revokedAt: null },
+    }));
+  }
+
+  async saveConversationShare(share) {
+    const row = await this.prisma.conversationShare.upsert({
+      where: { conversationId: share.conversationId },
+      create: {
+        id: share.id ?? randomUUID(),
+        conversationId: share.conversationId,
+        tokenDigest: share.tokenDigest,
+        tokenCiphertext: share.tokenCiphertext,
+        snapshot: share.snapshot,
+        revokedAt: null,
+      },
+      update: {
+        tokenDigest: share.tokenDigest,
+        tokenCiphertext: share.tokenCiphertext,
+        snapshot: share.snapshot,
+        createdAt: new Date(),
+        revokedAt: null,
+      },
+    });
+    return toConversationShare(row);
+  }
+
+  async updateConversationShareSnapshot(conversationId, snapshot) {
+    return toConversationShare(await this.prisma.conversationShare.update({
+      where: { conversationId },
+      data: { snapshot },
+    }));
+  }
+
+  async revokeConversationShare(conversationId) {
+    const result = await this.prisma.conversationShare.updateMany({
+      where: { conversationId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return result.count > 0;
   }
 
   async updateDiscussion(id, patch) {

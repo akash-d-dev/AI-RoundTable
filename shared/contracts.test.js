@@ -19,7 +19,7 @@ const basePayload = {
 };
 
 describe("model roster", () => {
-  it("keeps participant models separate from the GPT-4o Mini summarizer", () => {
+  it("keeps participant models separate from the Claude Haiku 4.5 summarizer", () => {
     expect(CURATED_MODELS.map(({ id, label }) => ({ id, label }))).toEqual(expect.arrayContaining([
       { id: "xai/grok-4.1-fast-non-reasoning", label: "Grok 4.1 Fast Non-Reasoning" },
       { id: "openai/gpt-4.1-mini", label: "GPT 4.1 Mini" },
@@ -31,7 +31,7 @@ describe("model roster", () => {
       "openai/gpt-4.1-mini",
       "xai/grok-4.1-fast-non-reasoning",
     ]);
-    expect(SUMMARIZER_MODEL).toMatchObject({ id: "openai/gpt-4o-mini", label: "GPT 4o Mini" });
+    expect(SUMMARIZER_MODEL).toMatchObject({ id: "anthropic/claude-haiku-4.5", label: "Claude Haiku 4.5" });
   });
 });
 

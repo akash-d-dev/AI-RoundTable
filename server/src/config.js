@@ -12,7 +12,7 @@ export const config = {
   meshCompareDemo: isCompareDemoEnabled(),
   databaseUrl: process.env.DATABASE_URL ?? "",
   directUrl: process.env.DIRECT_URL ?? "",
-  organizerModel: process.env.ORGANIZER_MODEL ?? "openai/gpt-4o-mini",
+  organizerModel: process.env.ORGANIZER_MODEL ?? "anthropic/claude-haiku-4.5",
   tavilyApiKey: process.env.TAVILY_API_KEY ?? "",
   tavilySearchUrl: process.env.TAVILY_SEARCH_URL ?? "https://api.tavily.com/search",
   internetSearchTimeoutMs: Number(process.env.INTERNET_SEARCH_TIMEOUT_MS ?? 10_000),

@@ -55,11 +55,28 @@ model Conversation {
 
   user        User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
   discussions Discussion[]
+  share       ConversationShare?
 
   @@index([expiresAt], map: "conversations_expires_at_idx")
   @@index([userId, mode, updatedAt], map: "conversations_user_mode_updated_at_idx")
   @@index([userId, updatedAt, id], map: "conversations_user_updated_id_idx")
   @@map("conversations")
+}
+
+model ConversationShare {
+  id              String    @id
+  conversationId  String    @unique @map("conversation_id")
+  tokenDigest     String    @unique @map("token_digest")
+  tokenCiphertext String    @map("token_ciphertext")
+  snapshot        Json
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  revokedAt       DateTime? @map("revoked_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([revokedAt], map: "conversation_shares_revoked_at_idx")
+  @@map("conversation_shares")
 }
 
 model User {

@@ -11,6 +11,15 @@ export default defineConfig({
   build: {
     outDir: "dist/client",
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom"],
+          "markdown-vendor": ["react-markdown"],
+          "validation-vendor": ["zod"],
+        },
+      },
+    },
   },
   test: {
     environment: "node",

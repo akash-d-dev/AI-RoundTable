@@ -112,9 +112,15 @@ describe("auditable participant prompts", () => {
 
     expect(opening[0].content).not.toContain("[[REFRAIN]]");
     expect(opening[0].content).toContain("substantive opening position");
+    expect(opening[0].content).toContain("Test any factual premise");
     expect(opening[0].content).toContain("not directly to the user");
     expect(critique[0].content).toContain("[[REFRAIN]]");
-    expect(critique[0].content).toContain("reconsider speaking in every later round");
+    expect(critique[0].content).toContain("Reconsider speaking in every later round");
+    expect(critique[0].content).toContain("Answer questions addressed to you");
+    expect(critique[0].content).toContain("Acknowledge material agreements");
+    expect(critique[0].content).toContain("Do not repeat an unchanged position");
+    expect(critique[0].content).toContain("If every model refrains in the same round");
+    expect(critique[0].content).toContain("Test shared factual premises");
     expect(critique[0].content).toContain("Do not summarize the memory");
     expect(critique[0].content).toContain("Keep irrelevant structured fields empty");
     const critiqueInput = JSON.parse(critique[1].content);

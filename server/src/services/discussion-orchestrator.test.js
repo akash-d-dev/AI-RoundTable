@@ -162,6 +162,99 @@ describe("DiscussionOrchestrator refrain flow", () => {
     expect(snapshot.brief.payload.outcome).toContain("Debate ended early in round 1");
   });
 
+  it("normalizes common provider shape mistakes in auditable fields", async () => {
+    const store = new MemoryStore();
+    const opening = JSON.stringify({ position: "Opening position", claims: [] });
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model) => ({ model, content: opening }))),
+      completeJson: vi.fn(async ({ messages }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          return JSON.stringify({
+            outcome: "Council conclusion.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+          });
+        }
+        return JSON.stringify({
+          position: { text: "Refined position" },
+          claims: [{ id: 1, text: { description: "Normalized claim" }, confidence: "certain" }],
+          strongestDisagreement: { text: "Key disagreement" },
+          retainedDissent: { description: "Remaining dissent" },
+          newInsight: { summary: "New insight" },
+          openQuestions: [{ question: "What evidence remains?" }],
+        });
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Can provider shape drift be tolerated?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+    const critique = snapshot.turns.find((turn) => turn.round === 1);
+
+    expect(critique.status).toBe("completed");
+    expect(critique.payload).toMatchObject({
+      position: "Refined position",
+      strongestDisagreement: "Key disagreement",
+      retainedDissent: "Remaining dissent",
+      newInsight: "New insight",
+      openQuestions: ["What evidence remains?"],
+    });
+    expect(critique.payload.claims[0]).toMatchObject({ text: "Normalized claim", confidence: "medium" });
+  });
+
+  it("contains a provider opening error to one safe failed turn", async () => {
+    const store = new MemoryStore();
+    const gateway = {
+      compareInitial: vi.fn(async ({ models }) => models.map((model, index) => ({
+        model,
+        content: index === 0 ? "" : JSON.stringify({ position: "Valid opening" }),
+        error: index === 0 ? '[{"code":"invalid_type","path":["strongestDisagreement"]}]' : null,
+      }))),
+      completeJson: vi.fn(async ({ messages }) => {
+        if (messages[0].content.includes("neutral organizer")) {
+          return JSON.stringify({
+            outcome: "Council conclusion.",
+            agreements: [],
+            disagreements: [],
+            tradeOffs: [],
+            assumptions: [],
+            unresolvedQuestions: [],
+            opinionChanges: [],
+          });
+        }
+        return JSON.stringify({ position: "Valid critique" });
+      }),
+    };
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: gateway, retentionHours: 24 });
+
+    const discussion = await orchestrator.create({
+      question: "Should one malformed opening stop the council?",
+      context: "",
+      mode: "auditable",
+      models: MODELS,
+      rounds: 1,
+    });
+    const snapshot = await waitForTerminalSnapshot(store, discussion.id);
+    const failedOpening = snapshot.turns.find((turn) => turn.round === 0 && turn.model === MODELS[0]);
+
+    expect(snapshot.discussion.status).toBe("completed");
+    expect(failedOpening).toMatchObject({
+      status: "failed",
+      error: "An error occurred while generating this model response.",
+    });
+    expect(failedOpening.error).not.toContain("invalid_type");
+  });
+
   it("saves a source-linked fallback brief when the auditable organizer returns invalid JSON", async () => {
     const store = new MemoryStore();
     const opening = JSON.stringify({ position: "Choose the mountain route.", assumptions: ["Weather stays stable"] });
@@ -187,10 +280,13 @@ describe("DiscussionOrchestrator refrain flow", () => {
     const events = await store.listEvents(discussion.id);
 
     expect(snapshot.discussion.status).toBe("completed");
-    expect(snapshot.brief.payload.outcome).toContain("organizer could not generate");
-    expect(snapshot.brief.payload.outcome).toContain("Organizer returned invalid JSON");
+    expect(snapshot.brief.payload.outcome).toBe("An error occurred while generating the auditable summary. Completed model responses remain available above.");
+    expect(snapshot.brief.payload.generationStatus).toBe("fallback");
+    expect(snapshot.brief.payload.outcome).not.toContain("Organizer returned invalid JSON");
     expect(snapshot.brief.payload.assumptions).toHaveLength(2);
-    expect(events.some((event) => event.type === "brief_fallback")).toBe(true);
+    const fallbackEvent = events.find((event) => event.type === "brief_fallback");
+    expect(fallbackEvent?.payload.error).toBe("An error occurred while generating the auditable summary.");
+    expect(fallbackEvent?.payload.error).not.toContain("invalid JSON");
   });
 });
 

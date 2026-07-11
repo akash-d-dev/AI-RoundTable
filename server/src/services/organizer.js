@@ -1,4 +1,5 @@
 import { briefSchema } from "../../../shared/contracts.js";
+import { createSourceTurnResolver, resolveBriefItemSources } from "../../../shared/auditable-citations.js";
 import { shortModelName } from "../../../shared/model-labels.js";
 import { buildOrganizerMessages, buildRegularOrganizerMessages, organizerResponseFormat } from "../prompts/organizer.js";
 import { config } from "../config.js";
@@ -38,7 +39,6 @@ export class OrganizerService {
 
     const messages = buildOrganizerMessages({
       question: discussion.question,
-      context: discussion.context,
       turns,
     });
     assertPromptFits(messages, discussion.mode);
@@ -56,7 +56,7 @@ export class OrganizerService {
       throw new Error("Organizer returned invalid JSON.");
     }
     const normalized = briefSchema.parse({
-      ...parsed,
+      ...normalizeOrganizerPayload(parsed),
       invalidItems: [],
     });
     if (!normalized.outcome.trim()) {
@@ -68,32 +68,26 @@ export class OrganizerService {
 }
 
 export function validateBriefSources(brief, turns) {
-  const validTurnIds = new Set(turns.map((turn) => turn.id));
+  const resolveSourceTurnId = createSourceTurnResolver(turns);
   const invalidItems = [];
   const next = { ...brief, invalidItems };
 
   for (const section of BRIEF_SECTIONS) {
-    next[section] = brief[section].filter((item) => {
-      const valid = item.sourceTurnIds.every((id) => validTurnIds.has(id));
-      if (!valid) invalidItems.push(item);
-      return valid;
+    next[section] = brief[section].flatMap((item) => {
+      const resolved = resolveBriefItemSources(item, resolveSourceTurnId);
+      if (resolved) return [resolved];
+      invalidItems.push(item);
+      return [];
     });
   }
 
   return next;
 }
 
-export function fallbackBriefFromTurns({ turns, error }) {
-  const latestTurns = latestCompletedTurnsByModel(turns);
-  const positions = latestTurns
-    .map((turn) => `${shortModelName(turn.model)}: ${turn.payload?.position || turn.content}`)
-    .filter(Boolean);
-
+export function fallbackBriefFromTurns({ turns }) {
   return {
-    outcome: [
-      `The organizer could not generate its normal brief: ${error}`,
-      positions.length ? `Latest completed model positions:\n${positions.join("\n")}` : "No completed model positions were available.",
-    ].join("\n\n"),
+    outcome: "An error occurred while generating the auditable summary. Completed model responses remain available above.",
+    generationStatus: "fallback",
     agreements: [],
     disagreements: [],
     tradeOffs: [],
@@ -107,6 +101,7 @@ export function fallbackBriefFromTurns({ turns, error }) {
 function emptyBrief(outcome) {
   return {
     outcome,
+    generationStatus: "complete",
     agreements: [],
     disagreements: [],
     tradeOffs: [],
@@ -117,26 +112,50 @@ function emptyBrief(outcome) {
   };
 }
 
-function latestCompletedTurnsByModel(turns) {
-  const latest = new Map();
-  for (const turn of turns) {
-    const previous = latest.get(turn.model);
-    if (!previous || turn.round > previous.round || (turn.round === previous.round && turn.createdAt > previous.createdAt)) {
-      latest.set(turn.model, turn);
-    }
+function normalizeOrganizerPayload(payload) {
+  const normalized = { ...payload };
+  for (const section of BRIEF_SECTIONS) {
+    normalized[section] = Array.isArray(payload[section])
+      ? payload[section].filter(isUsableBriefItem)
+      : [];
   }
-  return [...latest.values()];
+  return normalized;
+}
+
+function isUsableBriefItem(item) {
+  return Boolean(
+    item &&
+    typeof item === "object" &&
+    typeof item.title === "string" &&
+    item.title.trim() &&
+    typeof item.text === "string" &&
+    item.text.trim() &&
+    Array.isArray(item.sourceTurnIds) &&
+    item.sourceTurnIds.length &&
+    item.sourceTurnIds.every((id) => typeof id === "string" && id.trim()),
+  );
 }
 
 function sourceItems(turns, field, title) {
-  return turns.flatMap((turn) => {
+  const items = new Map();
+  for (const turn of turns) {
     const values = Array.isArray(turn.payload?.[field]) ? turn.payload[field] : [turn.payload?.[field]];
-    return values
-      .filter((value) => typeof value === "string" && value.trim())
-      .map((text) => ({
-        title: `${title} from ${shortModelName(turn.model)}`,
-        text,
-        sourceTurnIds: [turn.id],
-      }));
-  });
+    for (const value of values) {
+      if (typeof value !== "string" || !value.trim()) continue;
+      const text = value.trim();
+      const modelName = shortModelName(turn.model);
+      const key = `${modelName}\u0000${text.toLocaleLowerCase()}`;
+      const existing = items.get(key);
+      if (existing) {
+        if (!existing.sourceTurnIds.includes(turn.id)) existing.sourceTurnIds.push(turn.id);
+      } else {
+        items.set(key, {
+          title: `${title} from ${modelName}`,
+          text,
+          sourceTurnIds: [turn.id],
+        });
+      }
+    }
+  }
+  return [...items.values()];
 }

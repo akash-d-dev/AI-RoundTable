@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, getAccess, listConversations, renameConversation, startConversation } from "./api.js";
+import {
+  ApiError,
+  createConversationShare,
+  getAccess,
+  getSharedConversation,
+  listConversations,
+  refreshConversationShare,
+  renameConversation,
+  revokeConversationShare,
+  startConversation,
+} from "./api.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -56,6 +66,21 @@ describe("frontend API client", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: "Roadmap" }),
     });
+  });
+
+  it("uses dedicated owner and public share endpoints", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ share: { active: true } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await createConversationShare("chat-1");
+    await refreshConversationShare("chat-1");
+    await revokeConversationShare("chat-1");
+    await getSharedConversation("share_token");
+
+    expect(fetch).toHaveBeenNthCalledWith(1, "/api/conversations/chat-1/share", { method: "POST" });
+    expect(fetch).toHaveBeenNthCalledWith(2, "/api/conversations/chat-1/share", { method: "PUT" });
+    expect(fetch).toHaveBeenNthCalledWith(3, "/api/conversations/chat-1/share", { method: "DELETE" });
+    expect(fetch).toHaveBeenNthCalledWith(4, "/api/shared-conversations/share_token");
   });
 
   it("exposes ApiError as an Error subtype", () => {

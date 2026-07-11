@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ShareConversationDialog } from "./ShareConversationDialog.jsx";
 
 const RUNNING_STATUSES = new Set(["queued", "running"]);
 
@@ -21,6 +22,7 @@ export function ConversationSidebar({
   const renameDialogRef = useRef(null);
   const renameInputRef = useRef(null);
   const renameCancelRef = useRef(null);
+  const [shareTarget, setShareTarget] = useState(null);
   const [actionTarget, setActionTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -32,9 +34,11 @@ export function ConversationSidebar({
   const deleteTargetRef = useRef(deleteTarget);
   const actionTargetRef = useRef(actionTarget);
   const renameTargetRef = useRef(renameTarget);
+  const shareTargetRef = useRef(shareTarget);
   deleteTargetRef.current = deleteTarget;
   actionTargetRef.current = actionTarget;
   renameTargetRef.current = renameTarget;
+  shareTargetRef.current = shareTarget;
 
   useEffect(() => {
     if (!isDrawerOpen) return undefined;
@@ -42,7 +46,7 @@ export function ConversationSidebar({
     drawerCloseRef.current?.focus();
 
     const handleKeyDown = (event) => {
-      if (deleteTargetRef.current || renameTargetRef.current) return;
+      if (deleteTargetRef.current || renameTargetRef.current || shareTargetRef.current) return;
       if (event.key === "Escape") {
         if (actionTargetRef.current) {
           setActionTarget(null);
@@ -198,6 +202,11 @@ export function ConversationSidebar({
     setDeleteError("");
   }
 
+  function openShare(target) {
+    setActionTarget(null);
+    setShareTarget(target);
+  }
+
   const content = (
     <SidebarContent
       activeConversationId={activeConversationId}
@@ -212,6 +221,7 @@ export function ConversationSidebar({
         onNewChat();
       }}
       onRenameRequest={openRename}
+      onShareRequest={openShare}
       onSelect={(id) => {
         setActionTarget(null);
         onSelect(id);
@@ -369,11 +379,13 @@ export function ConversationSidebar({
           </form>
         </div>
       ) : null}
+
+      {shareTarget ? <ShareConversationDialog conversation={shareTarget} onClose={() => setShareTarget(null)} /> : null}
     </>
   );
 }
 
-function SidebarContent({ activeConversationId, actionTarget, history, mode, onActionMenuChange, onDeleteRequest, onLoadMore, onNewChat, onRenameRequest, onSelect }) {
+function SidebarContent({ activeConversationId, actionTarget, history, mode, onActionMenuChange, onDeleteRequest, onLoadMore, onNewChat, onRenameRequest, onShareRequest, onSelect }) {
   return (
     <div className="conversation-sidebar-content flex min-h-0 flex-1 flex-col p-3">
       <button
@@ -443,6 +455,16 @@ function SidebarContent({ activeConversationId, actionTarget, history, mode, onA
                       aria-label={`Actions for ${item.title}`}
                       className="absolute right-0 top-9 z-30 w-36 rounded-xl border border-line bg-elevated p-1 shadow-menu"
                     >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isRunning}
+                        onClick={() => onShareRequest(item)}
+                        title={isRunning ? "Wait for the running chat to finish before sharing it" : "Share chat"}
+                        className="focus-ring flex w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-secondary hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Share
+                      </button>
                       <button
                         type="button"
                         role="menuitem"

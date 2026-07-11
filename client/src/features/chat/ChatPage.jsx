@@ -232,7 +232,7 @@ export function ChatPage() {
             }
             setAuth((current) => ({ ...current, error: err.message }));
           }
-          await loadHistoryPage("regular");
+          await loadHistoryPage(initialRouteRef.current.mode);
           return;
         }
         setAuth({ user: null, status: "anonymous", error: "" });
@@ -255,6 +255,13 @@ export function ChatPage() {
 
   useEffect(() => () => loginCleanupRef.current?.(), []);
   useEffect(() => () => cancelContextSaves({ resetState: false }), [cancelContextSaves]);
+
+  useEffect(() => {
+    if (access.status === "loading") return;
+    if (mode !== "auditable" || isAuditableAllowed) return;
+    pendingRouteConversationRef.current = null;
+    dispatch({ type: "mode/set", mode: "regular" });
+  }, [access.status, isAuditableAllowed, mode]);
 
   useEffect(() => {
     if (auth.status !== "authenticated" || !pendingRouteConversationRef.current) return;

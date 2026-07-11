@@ -100,6 +100,31 @@ export async function getConversation(id) {
   return readJson(response);
 }
 
+export async function getConversationShare(id) {
+  const response = await fetch(`/api/conversations/${id}/share`);
+  return readJson(response);
+}
+
+export async function createConversationShare(id) {
+  const response = await fetch(`/api/conversations/${id}/share`, { method: "POST" });
+  return readJson(response);
+}
+
+export async function refreshConversationShare(id) {
+  const response = await fetch(`/api/conversations/${id}/share`, { method: "PUT" });
+  return readJson(response);
+}
+
+export async function revokeConversationShare(id) {
+  const response = await fetch(`/api/conversations/${id}/share`, { method: "DELETE" });
+  return readJson(response);
+}
+
+export async function getSharedConversation(token) {
+  const response = await fetch(`/api/shared-conversations/${encodeURIComponent(token)}`);
+  return readJson(response);
+}
+
 export async function compactConversation(id) {
   const response = await fetch(`/api/conversations/${id}/compact`, { method: "POST" });
   return readJson(response);

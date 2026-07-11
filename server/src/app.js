@@ -9,6 +9,7 @@ import { ZodError } from "zod";
 import { config } from "./config.js";
 import { accessRoutes } from "./routes/access.js";
 import { authRoutes } from "./routes/auth.js";
+import { conversationShareRoutes } from "./routes/conversation-shares.js";
 import { discussionRoutes } from "./routes/discussions.js";
 import { userContextRoutes } from "./routes/user-context.js";
 import { AuthService } from "./services/auth.js";
@@ -74,8 +75,10 @@ export async function buildApp({
     }
 
     request.log.error(error);
-    reply.code(error.statusCode ?? 500).send({
-      error: error.message ?? "Internal server error",
+    const statusCode = error.statusCode ?? 500;
+    reply.code(statusCode).send({
+      error: statusCode >= 500 ? "An error occurred while processing the request." : error.message ?? "Request failed.",
+      ...(error.code ? { code: error.code } : {}),
     });
   });
 
@@ -90,6 +93,7 @@ export async function buildApp({
       await authRoutes(api, { authService });
       await accessRoutes(api, { guestAccessService });
       await userContextRoutes(api, { persistentStore });
+      await conversationShareRoutes(api, { persistentStore });
       await discussionRoutes(api, {
         store,
         orchestrator,
@@ -102,10 +106,26 @@ export async function buildApp({
   );
 
   if (config.env === "production") {
+    app.addHook("onSend", async (request, reply, payload) => {
+      if (request.raw.url?.startsWith("/share/")) {
+        reply
+          .header("Cache-Control", "private, no-store")
+          .header("Referrer-Policy", "no-referrer")
+          .header("X-Robots-Tag", "noindex, nofollow");
+      }
+      return payload;
+    });
+
     app.register(staticPlugin, {
       root: path.join(rootDir, "dist/client"),
       prefix: "/",
     });
+
+    app.get("/share/:token", (request, reply) => reply
+      .header("Cache-Control", "private, no-store")
+      .header("Referrer-Policy", "no-referrer")
+      .header("X-Robots-Tag", "noindex, nofollow")
+      .sendFile("index.html"));
 
     app.setNotFoundHandler((request, reply) => {
       if (request.raw.url?.startsWith("/api/")) {

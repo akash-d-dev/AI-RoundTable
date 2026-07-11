@@ -1,4 +1,5 @@
 import { MarkdownContent } from "./MarkdownContent.jsx";
+import { createSourceTurnResolver, resolveBriefItemSources } from "../../../../shared/auditable-citations.js";
 
 const auditableSections = [
   ["agreements", "Agreements"],
@@ -9,7 +10,7 @@ const auditableSections = [
   ["opinionChanges", "Opinion changes"],
 ];
 
-export function SummaryBlock({ brief, mode }) {
+export function SummaryBlock({ brief, mode, turns = [] }) {
   if (!brief?.payload) return null;
   const payload = brief.payload;
 
@@ -21,16 +22,32 @@ export function SummaryBlock({ brief, mode }) {
     );
   }
 
+  const legacyFallback = payload.outcome?.startsWith("The organizer could not generate its normal brief:");
+  const isFallback = payload.generationStatus === "fallback" || legacyFallback;
+  const outcome = isFallback
+    ? "An error occurred while generating the auditable summary. Completed model responses remain available above."
+    : payload.outcome;
+  const resolveSourceTurnId = createSourceTurnResolver(turns);
+  const recoveredItems = (payload.invalidItems ?? []).flatMap((item) => {
+    const resolved = resolveBriefItemSources(item, resolveSourceTurnId);
+    return resolved ? [resolved] : [];
+  });
+  const sections = recoveredItems.length
+    ? [...auditableSections, ["recoveredItems", "Recovered audit details"]]
+    : auditableSections;
+
   return (
     <section className="rounded-2xl border border-line bg-surface px-5 py-4 text-[15.5px] shadow-surface">
-      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">source checked</span>
+      <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${isFallback ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
+        {isFallback ? "partial summary" : "turn-linked"}
+      </span>
       <div className="mt-2 rounded-xl bg-subtle px-3 py-2 leading-6 text-secondary">
-        <MarkdownContent text={payload.outcome} />
+        <MarkdownContent text={outcome} />
       </div>
 
       <div className="mt-2 space-y-2">
-        {auditableSections.map(([key, label]) => {
-          const items = payload[key] ?? [];
+        {sections.map(([key, label]) => {
+          const items = key === "recoveredItems" ? recoveredItems : payload[key] ?? [];
           if (!items.length) return null;
           return (
             <details key={key} className="rounded-xl border border-line bg-elevated px-3 py-2" open={key === "agreements"}>

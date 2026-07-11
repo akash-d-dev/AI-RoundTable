@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ZodError } from "zod";
 import { CONTEXT_WINDOW, regularTurnPayloadSchema, turnPayloadSchema } from "../../../shared/contracts.js";
 import {
   buildCritiqueMessages,
@@ -23,6 +24,8 @@ import { ToolCallingService } from "./tool-calling.js";
 import { config } from "../config.js";
 
 const ALIASES = ["Atlas", "Beacon", "Cipher", "Delta", "Echo"];
+const PUBLIC_TURN_ERROR = "An error occurred while generating this model response.";
+const PUBLIC_DISCUSSION_ERROR = "An error occurred while running the council.";
 
 export class DiscussionOrchestrator {
   constructor({ store, meshGateway, retentionHours, internetSearch }) {
@@ -298,9 +301,11 @@ export class DiscussionOrchestrator {
       });
     } catch (error) {
       this.throwIfStopped(discussionId, signal);
-      const organizerError = compactError(error);
-      generatedBrief = fallbackBriefFromTurns({ turns: successfulTurns, error: organizerError });
-      await this.store.addEvent(discussionId, "brief_fallback", { error: organizerError });
+      logAuditableError("organizer brief failed", error, { discussionId });
+      generatedBrief = fallbackBriefFromTurns({ turns: successfulTurns });
+      await this.store.addEvent(discussionId, "brief_fallback", {
+        error: "An error occurred while generating the auditable summary.",
+      });
     }
     this.throwIfStopped(discussionId, signal);
     const brief = annotateEarlyCompletion(generatedBrief, completionReason, endedAtRound, discussion.mode);
@@ -361,14 +366,19 @@ export class DiscussionOrchestrator {
               signal,
               onDelta: (delta) => this.appendTurnDelta(discussion, draft, delta),
             });
-            return this.finishTurnStream({ discussion, draft, content, latencyMs: Date.now() - startedAt, signal });
+            return await this.finishTurnStream({ discussion, draft, content, latencyMs: Date.now() - startedAt, signal });
           } catch (error) {
             if (this.isStopped(discussion.id, signal)) return null;
+            logAuditableError("opening participant response failed", error, {
+              discussionId: discussion.id,
+              model,
+              round: 0,
+            });
             return this.finishTurnStream({
               discussion,
               draft,
               content: "",
-              error: compactError(error),
+              error: PUBLIC_TURN_ERROR,
               latencyMs: Date.now() - startedAt,
               signal,
             });
@@ -413,17 +423,43 @@ export class DiscussionOrchestrator {
       });
     } catch (error) {
       if (this.isStopped(discussion.id, signal)) return [];
-      rows = discussion.models.map((model) => ({ model, content: "", error: compactError(error) }));
+      logAuditableError("opening comparison failed", error, { discussionId: discussion.id });
+      rows = discussion.models.map((model) => ({ model, content: "", error: PUBLIC_TURN_ERROR }));
     }
 
-    return Promise.all(rows.map((row) => this.finishTurnStream({
-      discussion,
-      draft: draftsByModel.get(row.model),
-      content: row.content,
-      error: row.error,
-      latencyMs: row.latencyMs ?? Date.now() - startedAt,
-      signal,
-    })));
+    rows = rows.map((row) => {
+      if (!row.error) return row;
+      if (row.error !== PUBLIC_TURN_ERROR) {
+        logAuditableError("opening model response failed", row.error, {
+          discussionId: discussion.id,
+          model: row.model,
+          round: 0,
+        });
+      }
+      return { ...row, error: PUBLIC_TURN_ERROR };
+    });
+
+    return Promise.all(rows.map(async (row) => {
+      const turnInput = {
+        discussion,
+        draft: draftsByModel.get(row.model),
+        content: row.content,
+        error: row.error,
+        latencyMs: row.latencyMs ?? Date.now() - startedAt,
+        signal,
+      };
+      try {
+        return await this.finishTurnStream(turnInput);
+      } catch (error) {
+        if (!(error instanceof ZodError) || discussion.mode !== "auditable") throw error;
+        logAuditableError("opening response validation failed", error, {
+          discussionId: discussion.id,
+          model: row.model,
+          round: 0,
+        });
+        return this.finishTurnStream({ ...turnInput, content: "", error: PUBLIC_TURN_ERROR });
+      }
+    }));
   }
 
   async runCritiqueRound(discussion, round, signal) {
@@ -479,11 +515,16 @@ export class DiscussionOrchestrator {
           });
         } catch (error) {
           if (this.isStopped(discussion.id, signal)) return null;
+          logAuditableError("participant response failed", error, {
+            discussionId: discussion.id,
+            model,
+            round,
+          });
           return await this.finishTurnStream({
             discussion,
             draft,
             content: "",
-            error: compactError(error),
+            error: PUBLIC_TURN_ERROR,
             latencyMs: Date.now() - startedAt,
             signal,
           });
@@ -674,8 +715,9 @@ export class DiscussionOrchestrator {
       return;
     }
 
-    await this.store.updateDiscussion(discussionId, { status: "failed", error: message });
-    await this.store.addEvent(discussionId, "discussion_failed", { error: message });
+    logAuditableError("discussion failed", error, { discussionId });
+    await this.store.updateDiscussion(discussionId, { status: "failed", error: PUBLIC_DISCUSSION_ERROR });
+    await this.store.addEvent(discussionId, "discussion_failed", { error: PUBLIC_DISCUSSION_ERROR });
   }
 
   isStopped(discussionId, signal) {
@@ -699,9 +741,55 @@ function prefixClaimIds(claims, model, round) {
 function parseAuditablePayload(content, model, round) {
   const parsed = safeJsonParse(content, {});
   return turnPayloadSchema.parse({
-    ...parsed,
-    claims: prefixClaimIds(parsed.claims ?? [], model, round),
+    ...normalizeAuditablePayload(parsed),
+    claims: prefixClaimIds(normalizeClaims(parsed.claims), model, round),
   });
+}
+
+function normalizeAuditablePayload(payload) {
+  const normalized = { ...payload };
+  for (const field of ["position", "strongestDisagreement", "retainedDissent", "newInsight", "changeReason"]) {
+    normalized[field] = normalizeModelText(payload[field]);
+  }
+  for (const field of ["assumptions", "uncertainties", "risks", "openQuestions", "challengedClaimIds"]) {
+    normalized[field] = normalizeModelTextArray(payload[field]);
+  }
+  normalized.refrained = payload.refrained === true;
+  normalized.changedPosition = typeof payload.changedPosition === "boolean" ? payload.changedPosition : false;
+  return normalized;
+}
+
+function normalizeClaims(claims) {
+  if (!Array.isArray(claims)) return [];
+  return claims.flatMap((claim, index) => {
+    if (!claim || typeof claim !== "object") return [];
+    const text = normalizeModelText(claim.text);
+    if (!text) return [];
+    return [{
+      id: normalizeModelText(claim.id) || String(index + 1),
+      text,
+      confidence: ["low", "medium", "high"].includes(claim.confidence) ? claim.confidence : "medium",
+    }];
+  });
+}
+
+function normalizeModelTextArray(value) {
+  if (!Array.isArray(value)) return value == null ? [] : [normalizeModelText(value)].filter(Boolean);
+  return value.map(normalizeModelText).filter(Boolean);
+}
+
+function normalizeModelText(value) {
+  if (typeof value === "string") return value.trim();
+  if (value == null) return "";
+  if (typeof value !== "object") return String(value);
+  for (const key of ["text", "description", "summary", "claim", "question", "id"]) {
+    if (typeof value[key] === "string" && value[key].trim()) return value[key].trim();
+  }
+  return "";
+}
+
+function logAuditableError(message, error, context) {
+  console.error(`[council] ${message}`, context, error);
 }
 
 function isSpokenTurn(turn) {
