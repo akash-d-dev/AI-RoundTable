@@ -82,8 +82,11 @@ export async function buildApp({
   app.decorate("authService", authService);
   app.decorateRequest("auth", null);
   app.addHook("onRequest", async (request) => {
+    if (request.routeOptions.url === "/health") return;
     request.auth = await authService.resolveRequestAuth(request);
   });
+
+  app.get("/health", { config: { rateLimit: false } }, async () => ({ status: "ok" }));
 
   await app.register(
     async (api) => {
