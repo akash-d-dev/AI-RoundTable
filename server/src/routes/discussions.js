@@ -293,12 +293,15 @@ export async function discussionRoutes(app, {
     const { store: selectedStore, discussion } = owned;
 
     const lastEventId = Number(request.headers["last-event-id"] ?? request.query.after ?? 0);
+    reply.hijack();
     reply.raw.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
+      ...eventStreamCorsHeaders(request.headers.origin),
     });
+    reply.raw.flushHeaders();
 
     const send = (event) => {
       if (event.id != null) reply.raw.write(`id: ${event.id}\n`);
@@ -394,4 +397,13 @@ export async function discussionRoutes(app, {
     }
     return { ok: true };
   });
+}
+
+export function eventStreamCorsHeaders(origin) {
+  if (!origin) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Credentials": "true",
+    Vary: "Origin",
+  };
 }

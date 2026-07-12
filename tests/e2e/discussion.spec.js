@@ -384,7 +384,7 @@ test("Stop freezes a running exchange before the server responds", async ({ page
   await expect(page.getByText("Generation stopped")).toBeVisible();
 });
 
-test("Auditable streaming shows progress without exposing partial JSON", async ({ page }) => {
+test("Auditable streaming shows readable response text without exposing JSON", async ({ page }) => {
   await mockSignedInApis(page, []);
   const conversation = {
     conversation: { id: "audit-stream", mode: "auditable", baseContext: "", memory: "" },
@@ -408,7 +408,8 @@ test("Auditable streaming shows progress without exposing partial JSON", async (
   await page.route("**/api/conversations/audit-stream", (route) => route.fulfill({ json: conversation }));
   await page.route("**/api/discussions/audit-discussion/events", (route) => route.fulfill({
     contentType: "text/event-stream",
-    body: `event: turn_started\ndata: ${JSON.stringify({
+    body: [
+      `event: turn_started\ndata: ${JSON.stringify({
       turn: {
         id: "audit-turn",
         discussionId: "audit-discussion",
@@ -417,11 +418,13 @@ test("Auditable streaming shows progress without exposing partial JSON", async (
         round: 0,
         phase: "independent",
         status: "streaming",
-        content: '{"position":"hidden partial',
+        content: "",
         payload: {},
         createdAt: "2026-07-10T10:00:00.000Z",
       },
-    })}\n\n`,
+      })}\n\n`,
+      `event: turn_delta\ndata: ${JSON.stringify({ turnId: "audit-turn", delta: "Readable partial response" })}\n\n`,
+    ].join(""),
   }));
   await page.goto("/");
   await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
@@ -429,8 +432,8 @@ test("Auditable streaming shows progress without exposing partial JSON", async (
   await page.getByPlaceholder("Ask the council...").fill("Stream a structured answer");
   await page.getByPlaceholder("Ask the council...").press("Enter");
 
-  await expect(page.getByText("Structuring response...")).toBeVisible();
-  await expect(page.getByText("hidden partial", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Readable partial response")).toBeVisible();
+  await expect(page.getByText('"position"', { exact: false })).toHaveCount(0);
 });
 
 test("Internet research shows current source links in the running chat", async ({ page }) => {

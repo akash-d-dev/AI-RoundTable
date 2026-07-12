@@ -154,13 +154,13 @@ function ExchangeThread({ exchange, mode, liveTurns, liveBrief, research, retryi
                   : "Agents are preparing responses..."}
         </div>
       ) : null}
-      {liveBrief && mode === "auditable" ? (
+      {liveBrief && mode === "auditable" && !liveBrief.content ? (
         <div className="mx-[5%] rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-3 text-sm font-semibold text-tertiary">
           {liveBrief.status === "retrying" ? "Retrying auditable summary..." : "Building auditable summary..."}
         </div>
       ) : null}
       {/* Final summary inset from sidebar / right edge so it doesn't pack edge-to-edge. */}
-      {brief || (liveBrief?.content && mode === "regular") ? (
+      {brief || liveBrief?.content ? (
         <section className="mx-[10%] space-y-3">
           <StageMarker label={summaryStageLabel(brief, liveBrief, mode)} />
           <SummaryBlock

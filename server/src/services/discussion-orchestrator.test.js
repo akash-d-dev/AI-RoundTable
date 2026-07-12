@@ -1,8 +1,46 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "../db/memory-store.js";
-import { DiscussionOrchestrator } from "./discussion-orchestrator.js";
+import { DiscussionOrchestrator, extractStreamingJsonString } from "./discussion-orchestrator.js";
 
 const MODELS = ["openai/gpt-4o-mini", "google/gemini-2.5-flash"];
+
+describe("auditable stream projection", () => {
+  it("extracts readable partial text without exposing the surrounding JSON", () => {
+    expect(extractStreamingJsonString('{"refrained":false,"position":"First line\\nSecond', "position"))
+      .toBe("First line\nSecond");
+    expect(extractStreamingJsonString('{"position":"Quoted: \\"useful\\" and unicode \\u263', "position"))
+      .toBe('Quoted: "useful" and unicode ');
+    expect(extractStreamingJsonString('{"claims":[{"text":"hidden"}]}', "position")).toBe("");
+  });
+
+  it("publishes only readable auditable turn and summary deltas", () => {
+    const store = new MemoryStore();
+    const events = [];
+    store.onEvent("stream-test", (event) => events.push(event));
+    const orchestrator = new DiscussionOrchestrator({ store, meshGateway: {}, retentionHours: 24 });
+    const discussion = { id: "stream-test", mode: "auditable" };
+    const turn = orchestrator.startTurnStream({
+      discussion,
+      model: MODELS[0],
+      alias: "Atlas",
+      round: 0,
+      phase: "independent",
+    });
+
+    orchestrator.appendTurnDelta(discussion, turn, '{"refrained":false,"position":"Readable ');
+    orchestrator.appendTurnDelta(discussion, turn, 'response","claims":[]}');
+    const brief = orchestrator.startBriefStream(discussion);
+    orchestrator.appendBriefDelta(discussion, brief, '{"outcome":"Safe ');
+    orchestrator.appendBriefDelta(discussion, brief, 'summary","agreements":[]}');
+
+    expect(events.filter((event) => event.type === "turn_delta").map((event) => event.payload.delta))
+      .toEqual(["Readable ", "response"]);
+    expect(events.filter((event) => event.type === "brief_delta").map((event) => event.payload.delta))
+      .toEqual(["Safe ", "summary"]);
+    expect(JSON.stringify(events)).not.toContain('\\"position\\"');
+    expect(JSON.stringify(events)).not.toContain('\\"outcome\\"');
+  });
+});
 
 function auditableContent(overrides = {}) {
   return JSON.stringify({

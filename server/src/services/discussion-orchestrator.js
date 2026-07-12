@@ -372,7 +372,7 @@ export class DiscussionOrchestrator {
     return {
       turns: [...(this.activeTurnStreams.get(discussionId)?.values() ?? [])].map(publicLiveTurn),
       brief: this.activeBriefStreams.has(discussionId)
-        ? { ...this.activeBriefStreams.get(discussionId) }
+        ? publicLiveBrief(this.activeBriefStreams.get(discussionId))
         : null,
     };
   }
@@ -736,6 +736,7 @@ export class DiscussionOrchestrator {
         logAuditableError("organizer brief attempt failed", error, { discussionId: discussion.id, attempt });
         activeAttempt += 1;
         if (attempt < this.summaryMaxAttempts) {
+          briefStream.rawContent = "";
           briefStream.content = "";
           briefStream.status = "retrying";
           await this.store.addEvent(discussion.id, "brief_retrying", {
@@ -851,8 +852,9 @@ export class DiscussionOrchestrator {
   appendTurnDelta(discussion, draft, delta) {
     if (!draft || !delta || this.isStopped(discussion.id)) return;
     draft.rawContent += delta;
-    if (discussion.mode !== "regular") return;
-    const nextVisible = refrainSafeContent(draft.rawContent);
+    const nextVisible = discussion.mode === "regular"
+      ? refrainSafeContent(draft.rawContent)
+      : extractStreamingJsonString(draft.rawContent, "position");
     const visibleDelta = nextVisible.slice(draft.visibleContent.length);
     draft.visibleContent = nextVisible;
     if (visibleDelta) this.publishEvent(discussion.id, "turn_delta", { turnId: draft.id, delta: visibleDelta });
@@ -878,18 +880,27 @@ export class DiscussionOrchestrator {
   }
 
   startBriefStream(discussion) {
-    const draft = { discussionId: discussion.id, mode: discussion.mode, content: "", status: "streaming" };
+    const draft = {
+      discussionId: discussion.id,
+      mode: discussion.mode,
+      rawContent: "",
+      content: "",
+      status: "streaming",
+    };
     this.activeBriefStreams.set(discussion.id, draft);
-    this.publishEvent(discussion.id, "brief_started", { brief: { ...draft } });
+    this.publishEvent(discussion.id, "brief_started", { brief: publicLiveBrief(draft) });
     return draft;
   }
 
   appendBriefDelta(discussion, draft, delta) {
     if (!delta || this.isStopped(discussion.id)) return;
-    draft.content += delta;
-    if (discussion.mode === "regular") {
-      this.publishEvent(discussion.id, "brief_delta", { delta });
-    }
+    draft.rawContent += delta;
+    const nextVisible = discussion.mode === "regular"
+      ? draft.rawContent
+      : extractStreamingJsonString(draft.rawContent, "outcome");
+    const visibleDelta = nextVisible.slice(draft.content.length);
+    draft.content = nextVisible;
+    if (visibleDelta) this.publishEvent(discussion.id, "brief_delta", { delta: visibleDelta });
   }
 
   async persistStoppedStreams(discussion) {
@@ -1174,12 +1185,67 @@ function publicLiveTurn(draft) {
     round: draft.round,
     phase: draft.phase,
     status: "streaming",
-    content: draft.mode === "regular" ? draft.visibleContent : "",
+    content: draft.visibleContent,
     payload: {},
     latencyMs: null,
     error: null,
     createdAt: draft.startedAt,
   };
+}
+
+function publicLiveBrief(draft) {
+  return {
+    discussionId: draft.discussionId,
+    mode: draft.mode,
+    content: draft.content,
+    status: draft.status,
+    ...(draft.attempt ? { attempt: draft.attempt } : {}),
+    ...(draft.maxAttempts ? { maxAttempts: draft.maxAttempts } : {}),
+  };
+}
+
+export function extractStreamingJsonString(content, field) {
+  const fieldPattern = new RegExp(`"${escapeRegExp(field)}"\\s*:\\s*"`);
+  const match = fieldPattern.exec(content);
+  if (!match) return "";
+
+  let value = "";
+  for (let index = match.index + match[0].length; index < content.length; index += 1) {
+    const character = content[index];
+    if (character === '"') break;
+    if (character !== "\\") {
+      value += character;
+      continue;
+    }
+
+    const escape = content[index + 1];
+    if (!escape) break;
+    if (escape === "u") {
+      const codePoint = content.slice(index + 2, index + 6);
+      if (!/^[0-9a-f]{4}$/i.test(codePoint)) break;
+      value += String.fromCharCode(Number.parseInt(codePoint, 16));
+      index += 5;
+      continue;
+    }
+    const escapedCharacters = {
+      '"': '"',
+      "\\": "\\",
+      "/": "/",
+      b: "\b",
+      f: "\f",
+      n: "\n",
+      r: "\r",
+      t: "\t",
+    };
+    if (!(escape in escapedCharacters)) break;
+    value += escapedCharacters[escape];
+    index += 1;
+  }
+  return value;
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function refrainSafeContent(content) {

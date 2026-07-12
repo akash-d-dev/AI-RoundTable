@@ -4,8 +4,18 @@ import { MemoryStore } from "../db/memory-store.js";
 import { DiscussionOrchestrator } from "../services/discussion-orchestrator.js";
 import { GuestAccessService } from "../services/guest-access.js";
 import { MeshGateway } from "../services/mesh-client.js";
+import { eventStreamCorsHeaders } from "./discussions.js";
 
 describe("discussion routes", () => {
+  it("preserves cross-origin access when the SSE response takes over the raw socket", () => {
+    expect(eventStreamCorsHeaders("https://ai-roundtable-client.onrender.com")).toEqual({
+      "Access-Control-Allow-Origin": "https://ai-roundtable-client.onrender.com",
+      "Access-Control-Allow-Credentials": "true",
+      Vary: "Origin",
+    });
+    expect(eventStreamCorsHeaders(undefined)).toEqual({});
+  });
+
   it("returns participant models separately from the configured summarizer", async () => {
     const store = new MemoryStore();
     const meshGateway = new MeshGateway({ fake: true });

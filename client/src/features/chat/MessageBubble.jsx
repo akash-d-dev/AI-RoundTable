@@ -104,10 +104,10 @@ export function ModelBubble({ turn, mode, onRetry, isRetrying = false }) {
           </p>
         ) : refrained ? (
           <p className="rounded-xl bg-subtle px-3 py-2 text-sm italic text-tertiary">Refrained from speaking this round.</p>
-        ) : isStreaming && mode === "auditable" ? (
-          <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">Structuring response...</p>
         ) : isStreaming && !text ? (
-          <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">Responding...</p>
+          <p className="animate-pulse rounded-xl bg-subtle px-3 py-2 text-sm text-tertiary">
+            {mode === "auditable" ? "Structuring response..." : "Responding..."}
+          </p>
         ) : (
           <MarkdownContent text={text} className="leading-7 text-secondary" />
         )}
